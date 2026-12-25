@@ -14,13 +14,14 @@
   const POINTS_PER_REPAIR = 100; // Exact 100 points awarded for each correct repair
   const HAZARD_PENALTY_SECONDS = 5; // Time penalty on colliding with a moving hazard
 
-  // Level 1 teaches a clear two-step repair sequence (Power left -> Oxygen right).
-  // Levels 2+ escalate to full 6-system engineering protocols.
+  // Level 1: 2-step onboarding (Power -> Oxygen).
+  // Level 2: 4-step emergency sequence (Reactor -> Life Support -> Navigation -> Communications).
+  // Levels 3+: Full 6-system engineering protocols.
   const REPAIR_SEQUENCES = [
     ["power", "oxygen"],
+    ["reactor", "lifesupport", "navigation", "comms"],
     ["power", "reactor", "oxygen", "lifesupport", "navigation", "comms"],
     ["reactor", "power", "lifesupport", "oxygen", "comms", "navigation"],
-    ["oxygen", "lifesupport", "power", "reactor", "navigation", "comms"],
   ];
 
   const FLOOR_BOUNDS = {
@@ -563,7 +564,8 @@
     penaltyTimeTotal: 0,
     missionTimer: 90,
     penaltyFlash: 0,
-    endReason: "SHIP INTEGRITY LOST",
+    damageFlash: 0,
+    endReason: "HEALTH DEPLETED",
     lastRejectedStation: null,
     alertBanner: null, // { type, title, message, timer, duration }
     completedSummary: null, // { level, score, timeLeft, systemsCount, wrongRepairs, penaltyTimeTotal, nextLevel, nextCount, nextFirstLabel }
@@ -735,10 +737,18 @@
           4.4,
           true
         );
+      } else if (protocolIdx === 1) {
+        pushAlert(
+          "mission",
+          "LEVEL 2  •  4-STEP EMERGENCY",
+          "Order: REACTOR → LIFE SUPPORT → NAVIGATION → COMMS. Dodge hazards!",
+          4.4,
+          true
+        );
       } else {
         pushAlert(
           "mission",
-          `LEVEL ${protocolIdx + 1}  •  DUAL EMERGENCY ACTIVE`,
+          `LEVEL ${protocolIdx + 1}  •  PROTOCOL ${protocolIdx + 1}`,
           `Prioritize 1ST: ${first.label} → 2ND: ${second ? second.label : "NONE"} (${state.missionTimer.toFixed(0)}s).`,
           3.8,
           true
@@ -1012,30 +1022,29 @@
         moveDoctorWithCollisions((dx / len) * 24, (dy / len) * 18);
 
         doc.invulnTimer = 1.4;
+        state.lives = Math.max(0, state.lives - 1);
+        state.damageFlash = 1.0;
         state.combo = 0;
         state.hazardHits += 1;
-        state.penaltyTimeTotal += HAZARD_PENALTY_SECONDS;
-        state.missionTimer = Math.max(0, state.missionTimer - HAZARD_PENALTY_SECONDS);
-        state.penaltyFlash = 1.0;
-        state.flashAlpha = 0.24;
+        state.flashAlpha = 0.28;
         state.flashColor = "#fb7185";
-        triggerShake(7.5, 0.26);
+        triggerShake(8.5, 0.28);
 
         const msg = hz.type === "arc" ? "ZAPPED!" : hz.type === "plasma" ? "ENERGY HIT!" : "HAZARD HIT!";
         spawnSparks(doc.x, doc.y - 20, "#fde047", 14, 210);
-        spawnFloat(doc.x, doc.y - 84, `${msg} -${HAZARD_PENALTY_SECONDS}s`, "#fb7185", 14);
-        spawnFloat(126, 54, `-${HAZARD_PENALTY_SECONDS}s`, "#fb7185", 14);
+        spawnFloat(doc.x, doc.y - 84, `${msg} -1 HP`, "#fb7185", 14);
+        spawnFloat(842, 54, "-1 HP", "#fb7185", 14);
         pushAlert(
           "emergency",
-          `HAZARD CONTACT  •  -${HAZARD_PENALTY_SECONDS}s PENALTY`,
-          `Hit ${hz.label}! Dodge moving hazards while completing the repair order.`,
-          2.6,
+          `DAMAGE TAKEN  •  -1 HP (${state.lives}/${state.maxLives} LEFT)`,
+          `Hit by ${hz.label}! Dodge moving electrical & energy hazards.`,
+          2.8,
           true
         );
         AudioFX.wrong();
 
-        if (state.missionTimer <= 0) {
-          endGame("MISSION TIME EXPIRED");
+        if (state.lives <= 0) {
+          endGame("HEALTH DEPLETED");
           return;
         }
       }
@@ -1072,7 +1081,8 @@
     state.wrongRepairs = 0;
     state.penaltyTimeTotal = 0;
     state.penaltyFlash = 0;
-    state.endReason = "SHIP INTEGRITY LOST";
+    state.damageFlash = 0;
+    state.endReason = "HEALTH DEPLETED";
     state.lastRejectedStation = null;
     state.alertBanner = null;
     state.completedSummary = null;
@@ -1613,6 +1623,9 @@
     if (state.penaltyFlash > 0) {
       state.penaltyFlash = Math.max(0, state.penaltyFlash - dt * 1.4);
     }
+    if (state.damageFlash > 0) {
+      state.damageFlash = Math.max(0, state.damageFlash - dt * 1.5);
+    }
     if (state.alertBanner) {
       state.alertBanner.timer -= dt;
       if (state.alertBanner.timer <= 0) state.alertBanner = null;
@@ -1621,6 +1634,14 @@
       state.shakeTime = Math.max(0, state.shakeTime - dt);
       if (state.shakeTime === 0) state.shakeStrength = 0;
     }
+    if (state.damageFlash > 0) {
+      const dmgVig = ctx.createRadialGradient(450, 270, 210, 450, 270, 520);
+      dmgVig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      dmgVig.addColorStop(1, `rgba(225, 29, 72, ${(state.damageFlash * 0.42).toFixed(3)})`);
+      ctx.fillStyle = dmgVig;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
     if (state.flashAlpha > 0) {
       state.flashAlpha = Math.max(0, state.flashAlpha - dt * 0.75);
     }
@@ -2564,7 +2585,15 @@
     c.fillStyle = advanced ? "rgba(196, 181, 253, 0.45)" : "rgba(126, 163, 196, 0.38)";
     c.fillText(advanced ? "SEC-07 // ADVANCED DECK" : "SEC-04 // PRESSURIZED", 56, 440);
     c.textAlign = "right";
-    c.fillText(advanced ? "HIGH VOLTAGE • 6 SYSTEMS" : "O2 98.4%  •  18.2°C", WIDTH - 56, 440);
+    c.fillText(
+      envLevel === 2
+        ? "HIGH VOLTAGE • 4-STEP SEQ"
+        : advanced
+          ? "HIGH VOLTAGE • 6 SYSTEMS"
+          : "O2 98.4%  •  18.2°C",
+      WIDTH - 56,
+      440
+    );
     c.textAlign = "center";
     c.fillStyle = advanced ? "rgba(251, 191, 36, 0.36)" : "rgba(125, 211, 252, 0.28)";
     c.fillText(advanced ? "CORE WING // FULL PROTOCOL" : "CORRIDOR A // TRIAGE ZONE", 450, 390);
@@ -4789,6 +4818,32 @@
     }
   }
 
+  function drawHealthHeart(x, y, size, filled, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.moveTo(0, size * 0.45);
+    ctx.bezierCurveTo(-size * 0.85, -size * 0.05, -size * 0.82, -size * 0.72, 0, -size * 0.22);
+    ctx.bezierCurveTo(size * 0.82, -size * 0.72, size * 0.85, -size * 0.05, 0, size * 0.45);
+    ctx.closePath();
+    if (filled) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 7;
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.strokeStyle = "#fff1f2";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "rgba(15, 23, 42, 0.78)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(251, 113, 133, 0.35)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawTopHUD() {
     ctx.fillStyle = "rgba(4, 10, 22, 0.84)";
     ctx.fillRect(0, 0, WIDTH, 44);
@@ -4796,6 +4851,8 @@
       state.mode === "playing" &&
       (state.missionTimer <= 15 ||
         state.penaltyFlash > 0 ||
+        state.damageFlash > 0 ||
+        state.lives === 1 ||
         (getNextRequiredStation()?.faulted && getNextRequiredStation().hp < 0.3));
     ctx.fillStyle = emergencyHUD
       ? `rgba(251, 113, 133, ${(0.55 + 0.4 * Math.sin(state.time * 12)).toFixed(3)})`
@@ -4837,14 +4894,15 @@
     ctx.fillStyle = "#fbbf24";
     ctx.fillText(String(state.ordersCompleted + 1).padStart(2, "0"), 178, 30);
 
-    // Center Repair Order Sequence Pills (2 wide steps on Level 1, 6 compact steps on Levels 2+)
+    // Center Repair Order Sequence Pills (2 wide on L1, 4 balanced on L2, 6 compact on L3+)
     const required = getNextRequiredStation();
     const total = state.repairOrder.length;
     const doneCount = Math.min(state.repairOrderIndex, total);
     const progressPct = total > 0 ? doneCount / total : 0;
     const isTwoStep = total === 2;
-    const chipW = isTwoStep ? 96 : 42;
-    const chipGap = isTwoStep ? 24 : 8;
+    const isFourStep = total === 4;
+    const chipW = isTwoStep ? 96 : isFourStep ? 58 : 42;
+    const chipGap = isTwoStep ? 24 : isFourStep ? 10 : 8;
     const barTotalW = total * chipW + (total - 1) * chipGap;
     const seqStartX = Math.round(414 - barTotalW / 2);
 
@@ -4884,9 +4942,13 @@
         ? done
           ? `✓ ${s.label}`
           : `${idx + 1}. ${s.label}`
-        : done
-          ? `✓${s.shortCode}`
-          : s.shortCode;
+        : isFourStep
+          ? done
+            ? `✓ ${s.shortCode}`
+            : `${idx + 1}.${s.shortCode}`
+          : done
+            ? `✓${s.shortCode}`
+            : s.shortCode;
       ctx.fillText(chipText, cx + chipW / 2, cy + 9);
 
       if (idx < total - 1) {
@@ -4919,26 +4981,24 @@
     ctx.fillStyle = doneCount === total ? "#34d399" : required ? required.color : "#38bdf8";
     ctx.fillText(`${doneCount}/${total} (${Math.round(progressPct * 100)}%)`, 584, 30);
 
-    // Ship Integrity / Lives (3 glowing shields)
+    // Three-Point Health Indicator (3 glowing heart pips + damage flash label)
+    const dmgPulse = state.damageFlash > 0;
+    const hpColor =
+      state.lives >= 3
+        ? "#34d399"
+        : state.lives === 2
+          ? "#fbbf24"
+          : "#fb7185";
     ctx.textAlign = "right";
     ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("INTEGRITY", 878, 13);
+    ctx.fillStyle = dmgPulse || (state.lives === 1 && Math.sin(state.time * 12) > 0) ? "#fb7185" : "#7ea3c4";
+    ctx.fillText(dmgPulse ? "DAMAGE -1" : `HEALTH  ${state.lives}/${state.maxLives}`, 878, 13);
 
     for (let i = 0; i < state.maxLives; i++) {
-      const lx = 868 - i * 24;
+      const lx = 868 - (state.maxLives - 1 - i) * 24;
       const ly = 30;
       const alive = i < state.lives;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 7.5, 0, Math.PI * 2);
-      ctx.fillStyle = alive ? "rgba(52, 211, 153, 0.2)" : "rgba(251, 113, 133, 0.12)";
-      ctx.fill();
-      ctx.strokeStyle = alive ? "#34d399" : "rgba(251, 113, 133, 0.45)";
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      if (alive) {
-        drawTreatmentSymbol("cross", lx, ly, 7, "#34d399");
-      }
+      drawHealthHeart(lx, ly + 1, 11, alive, hpColor);
     }
 
     ctx.textBaseline = "alphabetic";
@@ -5950,6 +6010,14 @@
       ctx.fillRect(0, y, WIDTH, 1);
     }
 
+    if (state.damageFlash > 0) {
+      const dmgVig = ctx.createRadialGradient(450, 270, 210, 450, 270, 520);
+      dmgVig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      dmgVig.addColorStop(1, `rgba(225, 29, 72, ${(state.damageFlash * 0.42).toFixed(3)})`);
+      ctx.fillStyle = dmgVig;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    }
+
     if (state.flashAlpha > 0) {
       ctx.fillStyle = state.flashColor;
       ctx.globalAlpha = state.flashAlpha;
@@ -5999,6 +6067,8 @@
       score: state.score,
       saved: state.saved,
       lives: state.lives,
+      health: state.lives,
+      maxHealth: state.maxLives,
       shift: state.shift,
       animState: state.doctor.animState,
       direction: state.doctor.direction,
