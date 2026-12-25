@@ -633,28 +633,47 @@
     return id ? getStation(id) : null;
   }
 
+  function getSecondaryEmergencyStation() {
+    const id = state.repairOrder[state.repairOrderIndex + 1];
+    return id ? getStation(id) : null;
+  }
+
   function getStationOrderStep(stationId) {
     return state.repairOrder.indexOf(stationId);
   }
 
-  function activateRequiredStation(st) {
+  function activateEmergencyStation(st, isPrimary = true, keepCurrentHp = false) {
     if (!st) return;
     const maxTime = clamp(20 - (state.shift - 1) * 1.15, 9.5, 20);
     st.faulted = true;
-    st.hp = 1;
-    st.drainRate = 1 / maxTime;
+    if (!keepCurrentHp || st.hp <= 0.15) {
+      st.hp = 1;
+    }
+    st.drainRate = isPrimary ? 1 / maxTime : 0.35 / maxTime;
     st.flash = 0.42;
-    st.flashColor = st.color;
-    st.sparkTimer = 0.12;
-    spawnParticles(st.x, st.y - 6, st.color, 12, 95);
-    spawnFloat(
-      st.x,
-      st.y - (st.row === "upper" ? 58 : 46),
-      `NEXT: ${st.label}`,
-      st.color,
-      13
-    );
-    AudioFX.arrive();
+    st.flashColor = isPrimary ? st.color : "#fbbf24";
+    st.sparkTimer = isPrimary ? 0.12 : 0.25;
+    if (isPrimary) {
+      spawnParticles(st.x, st.y - 6, st.color, 12, 95);
+      spawnFloat(
+        st.x,
+        st.y - (st.row === "upper" ? 58 : 46),
+        `1ST: ${st.label}`,
+        st.color,
+        13
+      );
+      AudioFX.arrive();
+    } else {
+      spawnParticles(st.x, st.y - 6, st.color, 8, 70);
+    }
+  }
+
+  function activateRequiredStation(st) {
+    activateEmergencyStation(st, true, true);
+    const second = getSecondaryEmergencyStation();
+    if (second && !second.repaired) {
+      activateEmergencyStation(second, false, true);
+    }
   }
 
   function pushAlert(type, title, message, duration = 2.8, priority = false) {
@@ -695,21 +714,22 @@
     state.activeRepair = null;
 
     const first = getNextRequiredStation();
+    const second = getSecondaryEmergencyStation();
     if (announce && first) {
       if (protocolIdx === 0) {
         pushAlert(
           "mission",
-          "LEVEL 1  •  TWO-STEP REPAIR",
-          "Step 1: Repair POWER (Left). Step 2: Repair OXYGEN (Right).",
+          "LEVEL 1  •  DUAL EMERGENCY",
+          `2 active alerts! Repair 1ST: ${first.label} before 2ND: ${second ? second.label : "NONE"}.`,
           4.4,
           true
         );
       } else {
         pushAlert(
           "mission",
-          `LEVEL ${protocolIdx + 1}  •  PROTOCOL ${protocolIdx + 1}`,
-          `Restore ${seq.length} systems in order — start with ${first.label} (${state.missionTimer.toFixed(0)}s).`,
-          3.6,
+          `LEVEL ${protocolIdx + 1}  •  DUAL EMERGENCY ACTIVE`,
+          `Prioritize 1ST: ${first.label} → 2ND: ${second ? second.label : "NONE"} (${state.missionTimer.toFixed(0)}s).`,
+          3.8,
           true
         );
       }
@@ -1099,8 +1119,8 @@
       }
       pushAlert(
         "error",
-        `INCORRECT ORDER  •  -${WRONG_REPAIR_PENALTY}s PENALTY`,
-        `Rejected ${st.label}. Repair ${required ? required.label : "NONE"} first!`,
+        `WRONG PRIORITY  •  -${WRONG_REPAIR_PENALTY}s PENALTY`,
+        `Rejected ${st.label}. Prioritize ${required ? required.label : "NONE"} first!`,
         3.2,
         true
       );
@@ -1745,27 +1765,34 @@
       }
     }
 
-    // Update all 6 repair stations (activation anim + only active required station drains)
+    // Update all 6 repair stations (both PRIMARY and SECONDARY emergencies spark & drain!)
     const required = getNextRequiredStation();
+    const secondary = getSecondaryEmergencyStation();
     for (const st of state.pods) {
       if (st.flash > 0) st.flash = Math.max(0, st.flash - dt);
       if (st.activationAnim > 0) st.activationAnim = Math.max(0, st.activationAnim - dt * 1.15);
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
 
-      if (!st.faulted || !required || st.id !== required.id) continue;
+      const isPrimary = required && st.id === required.id;
+      const isSecondary = secondary && st.id === secondary.id;
+      if (!st.faulted || (!isPrimary && !isSecondary)) continue;
 
       // Pause integrity drain while actively welding this station
       const repairingThis = state.activeRepair && state.activeRepair.stationId === st.id;
       if (!repairingThis) {
         st.hp -= st.drainRate * dt;
+        // Keep secondary emergency above failure floor until it promotes to Priority 1
+        if (isSecondary && st.hp < 0.18) st.hp = 0.18;
       }
       st.sparkTimer -= dt;
       if (st.sparkTimer <= 0) {
-        st.sparkTimer = st.hp < 0.3 ? rand(0.11, 0.22) : rand(0.28, 0.55);
-        spawnSparks(st.x + rand(-34, 34), st.y + rand(-18, 8), st.hp < 0.3 ? "#fb7185" : st.color, 2, 140);
+        st.sparkTimer = isPrimary
+          ? (st.hp < 0.3 ? rand(0.11, 0.22) : rand(0.28, 0.52))
+          : rand(0.45, 0.85);
+        spawnSparks(st.x + rand(-34, 34), st.y + rand(-18, 8), st.hp < 0.3 ? "#fb7185" : st.color, isPrimary ? 2 : 1, isPrimary ? 140 : 95);
       }
 
-      if (st.hp <= 0) {
+      if (isPrimary && st.hp <= 0) {
         // Required system timed out — lose 1 Ship Integrity and re-arm this step
         state.lives -= 1;
         state.combo = 0;
@@ -3464,21 +3491,21 @@
       ctx.textAlign = "left";
       ctx.fillStyle = critical ? "#fda4af" : st.color;
       ctx.fillText(`NEXT ${stepPos + 1}/${totalSteps} [E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
-    } else if (state.ordersCompleted === 0 && st.id === "oxygen" && !isCompleted && !isNext) {
-      // Clear Level 1 onboarding badge showing Oxygen is Step 2 (wait until Power is done)
-      const badgeY = y - 24 + Math.sin(state.time * 2.5) * 1.5;
-      const badgeW = 132;
+    } else if (st.id === getSecondaryEmergencyStation()?.id && !isCompleted && !isNext) {
+      // Clear secondary emergency badge (works for Level 1 Oxygen & Level 2+ Priority 2 targets)
+      const badgeY = y - 24 + Math.sin(state.time * 3.5 + st.index) * 1.8;
+      const badgeW = 136;
       const badgeH = 26;
       roundRect(st.x - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 13);
-      ctx.fillStyle = "rgba(6, 12, 24, 0.92)";
+      ctx.fillStyle = "rgba(22, 16, 8, 0.92)";
       ctx.fill();
-      ctx.strokeStyle = "rgba(56, 189, 248, 0.48)";
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = "rgba(251, 191, 36, 0.7)";
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "center";
-      ctx.fillStyle = "#7dd3fc";
-      ctx.fillText("2ND: OXYGEN (WAIT)", st.x, badgeY + 3.5);
+      ctx.fillStyle = "#fde68a";
+      ctx.fillText(`2ND: ${st.shortCode} (WAIT)`, st.x, badgeY + 3.5);
     }
 
     // Brief flash overlay on repair / fault trigger
@@ -4326,6 +4353,17 @@
         ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
         ctx.fillStyle = critical ? "#fda4af" : st.color;
         ctx.fillText(`NEXT ${stepPos + 1}/${state.repairOrder.length} [E]`, st.x, ay + 3);
+      } else if (st.id === getSecondaryEmergencyStation()?.id && !isCompleted) {
+        const ay = y - 13 + Math.sin(state.time * 3.8 + st.index) * 1.5;
+        roundRect(st.x - 44, ay - 9, 88, 18, 9);
+        ctx.fillStyle = "rgba(22, 16, 8, 0.92)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.68)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "#fde68a";
+        ctx.fillText("2ND • WAIT", st.x, ay + 3);
       }
 
       if (st.flash > 0) {
@@ -4737,6 +4775,75 @@
     ctx.textBaseline = "alphabetic";
   }
 
+  function drawDualEmergencyHUD() {
+    if (state.mode !== "playing") return;
+    const primary = getNextRequiredStation();
+    const secondary = getSecondaryEmergencyStation();
+    if (!primary && !secondary) return;
+
+    const stripY = 48;
+    const stripH = 22;
+    const pillW = 204;
+    const gap = 22;
+    const totalW = secondary ? pillW * 2 + gap : pillW;
+    const startX = Math.round((WIDTH - totalW) / 2);
+
+    const targets = [{ st: primary, rank: "1ST", label: "PRIORITY", active: true }];
+    if (secondary) {
+      targets.push({ st: secondary, rank: "2ND", label: "QUEUED", active: false });
+    }
+
+    ctx.save();
+    ctx.textBaseline = "middle";
+    targets.forEach((item, idx) => {
+      const st = item.st;
+      if (!st) return;
+      const px = startX + idx * (pillW + gap);
+      const crit = st.hp < 0.3;
+      const pulse = 0.5 + 0.5 * Math.sin(state.time * (item.active ? 10 : 4));
+      const stroke = crit ? "#fb7185" : item.active ? st.color : "rgba(251, 191, 36, 0.55)";
+
+      roundRect(px, stripY, pillW, stripH, 11);
+      ctx.fillStyle = item.active ? "rgba(8, 16, 32, 0.92)" : "rgba(8, 14, 26, 0.84)";
+      ctx.fill();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = item.active ? 1.8 : 1.2;
+      ctx.stroke();
+
+      // Pulsing emergency beacon dot
+      ctx.beginPath();
+      ctx.arc(px + 13, stripY + stripH / 2, 4, 0, Math.PI * 2);
+      ctx.fillStyle = crit ? "#fb7185" : st.color;
+      ctx.globalAlpha = item.active ? 0.55 + pulse * 0.45 : 0.6;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Priority tag + station name + live HP%
+      ctx.textAlign = "left";
+      ctx.font = '800 8.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = item.active ? (crit ? "#fda4af" : st.color) : "#fbbf24";
+      ctx.fillText(item.rank, px + 22, stripY + stripH / 2 + 0.5);
+
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#f0f9ff";
+      ctx.fillText(st.label, px + 46, stripY + stripH / 2 + 0.5, 116);
+
+      ctx.textAlign = "right";
+      ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = crit ? "#fb7185" : item.active ? "#34d399" : "#94a3b8";
+      ctx.fillText(`${Math.max(0, Math.round(st.hp * 100))}%`, px + pillW - 10, stripY + stripH / 2 + 0.5);
+
+      // Connecting arrow between Priority 1 -> Priority 2
+      if (idx === 0 && secondary) {
+        ctx.textAlign = "center";
+        ctx.font = '800 12px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "rgba(251, 191, 36, 0.85)";
+        ctx.fillText("→", px + pillW + gap / 2, stripY + stripH / 2 + 0.5);
+      }
+    });
+    ctx.restore();
+  }
+
   function drawAlertBanner() {
     if (state.mode !== "playing") return;
 
@@ -4779,7 +4886,7 @@
     const bw = 490;
     const bh = 42;
     const bx = (WIDTH - bw) / 2;
-    const by = 60 - (1 - fadeIn) * 8;
+    const by = 76 - (1 - fadeIn) * 6;
 
     ctx.shadowColor = style.accent;
     ctx.shadowBlur = banner.type === "emergency" ? 10 + pulse * 10 : 8;
@@ -5523,6 +5630,7 @@
     drawDebugColliders();
     drawParticlesAndFloats();
     drawTopHUD();
+    drawDualEmergencyHUD();
     drawAlertBanner();
 
     // Subtle full-screen scanline texture for crisp sci-fi feel
@@ -5595,6 +5703,8 @@
       repairOrder: [...state.repairOrder],
       repairOrderIndex: state.repairOrderIndex,
       nextRequiredStation: getNextRequiredStation()?.id || null,
+      primaryEmergency: getNextRequiredStation()?.id || null,
+      secondaryEmergency: getSecondaryEmergencyStation()?.id || null,
       ordersCompleted: state.ordersCompleted,
       level: state.ordersCompleted + 1,
       wrongRepairs: state.wrongRepairs,
