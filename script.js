@@ -533,11 +533,13 @@
     endReason: "SHIP INTEGRITY LOST",
     lastRejectedStation: null,
     alertBanner: null, // { type, title, message, timer, duration }
+    completedSummary: null, // { level, score, timeLeft, systemsCount, wrongRepairs, penaltyTimeTotal, nextLevel, nextCount, nextFirstLabel }
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
       restart: { x: 350, y: 324, w: 200, h: 44 },
       playAgain: { x: 342, y: 374, w: 216, h: 46 },
+      continueBtn: { x: 342, y: 374, w: 216, h: 46 },
     },
     keys: new Set(),
     doctor: {
@@ -858,6 +860,7 @@
     state.endReason = "SHIP INTEGRITY LOST";
     state.lastRejectedStation = null;
     state.alertBanner = null;
+    state.completedSummary = null;
     state.activeRepair = null;
     state.repairBeams.length = 0;
     state.sparkStreaks.length = 0;
@@ -882,6 +885,19 @@
   function toggleMute() {
     AudioFX.muted = !AudioFX.muted;
     if (!AudioFX.muted) AudioFX.unlock();
+    syncButtons();
+  }
+
+  function continueToNextLevel() {
+    if (state.mode !== "levelcomplete") return;
+    AudioFX.unlock();
+    AudioFX.start();
+    state.mode = "playing";
+    state.completedSummary = null;
+    state.keys.clear();
+    state.flashAlpha = 0.24;
+    state.flashColor = "#38bdf8";
+    loadRepairProtocol(state.ordersCompleted, true);
     syncButtons();
   }
 
@@ -959,26 +975,35 @@
 
     if (state.repairOrderIndex >= state.repairOrder.length) {
       const finishedLevel = state.ordersCompleted + 1;
+      const systemsCount = state.repairOrder.length;
       state.ordersCompleted += 1;
-      state.score += 300;
       state.shift = 1 + state.ordersCompleted;
       state.pods.forEach((s) => {
         s.activationAnim = 1;
         spawnShockwave(s.x, s.y, s.color, 110);
       });
-      spawnFloat(450, 194, `LEVEL ${finishedLevel} COMPLETE! +300`, "#fbbf24", 18);
       AudioFX.start();
-      loadRepairProtocol(state.ordersCompleted, false);
-      const firstNext = getNextRequiredStation();
-      pushAlert(
-        "mission",
-        `LEVEL ${finishedLevel} COMPLETE  •  +300 BONUS`,
-        finishedLevel === 1
-          ? `Power & Oxygen online! Level 2: Full ${state.repairOrder.length}-system sequence (${firstNext ? firstNext.label : "READY"}).`
-          : `Protocol secured! Starting Level ${state.ordersCompleted + 1}: ${firstNext ? firstNext.label : "READY"}.`,
-        3.8,
-        true
-      );
+
+      // Capture summary before advancing to the dedicated Mission Completed screen
+      const nextSeq = REPAIR_SEQUENCES[state.ordersCompleted % REPAIR_SEQUENCES.length];
+      const nextFirst = getStation(nextSeq[0]);
+      state.completedSummary = {
+        level: finishedLevel,
+        score: state.score,
+        timeLeft: state.missionTimer,
+        systemsCount,
+        wrongRepairs: state.wrongRepairs,
+        penaltyTimeTotal: state.penaltyTimeTotal,
+        nextLevel: state.ordersCompleted + 1,
+        nextCount: nextSeq.length,
+        nextFirstLabel: nextFirst ? nextFirst.label : "POWER",
+      };
+      state.activeRepair = null;
+      state.doctor.autoTarget = null;
+      state.keys.clear();
+      state.mode = "levelcomplete";
+      state.alertBanner = null;
+      syncButtons();
     } else {
       const nextSt = getNextRequiredStation();
       const total = state.repairOrder.length;
@@ -1159,6 +1184,11 @@
       return;
     }
 
+    if (state.mode === "levelcomplete" && (code === "Enter" || code === "Space")) {
+      continueToNextLevel();
+      return;
+    }
+
     if (state.mode === "gameover" && (code === "Enter" || code === "Space")) {
       startNewGame();
       return;
@@ -1233,6 +1263,13 @@
       return;
     }
 
+    if (state.mode === "levelcomplete") {
+      if (pointInRect(pt.x, pt.y, state.buttons.continueBtn)) {
+        continueToNextLevel();
+      }
+      return;
+    }
+
     if (state.mode === "gameover") {
       if (pointInRect(pt.x, pt.y, state.buttons.playAgain)) {
         startNewGame();
@@ -1271,6 +1308,9 @@
       if (pointInRect(px, py, state.buttons.resume)) return "btn-resume";
       if (pointInRect(px, py, state.buttons.restart)) return "btn-restart";
       return null;
+    }
+    if (state.mode === "levelcomplete") {
+      return pointInRect(px, py, state.buttons.continueBtn) ? "btn-continue" : null;
     }
     if (state.mode === "gameover") {
       return pointInRect(px, py, state.buttons.playAgain) ? "btn-again" : null;
@@ -4612,7 +4652,7 @@
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
     const cardW = 470;
-    const cardH = state.mode === "gameover" ? 314 : 284;
+    const cardH = state.mode === "gameover" || state.mode === "levelcomplete" ? 314 : 284;
     const cardX = (WIDTH - cardW) / 2;
     const cardY = (HEIGHT - cardH) / 2 + 12;
 
@@ -4623,13 +4663,13 @@
     bg.addColorStop(1, "rgba(5, 13, 28, 0.97)");
     ctx.fillStyle = bg;
     ctx.fill();
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
+    ctx.strokeStyle = state.mode === "levelcomplete" ? "rgba(52, 211, 153, 0.7)" : "rgba(56, 189, 248, 0.55)";
     ctx.lineWidth = 2;
     ctx.stroke();
 
     // Top accent bar
     roundRect(cardX + 32, cardY + 14, cardW - 64, 3, 2);
-    ctx.fillStyle = state.mode === "gameover" ? "#fb7185" : "#2dd4bf";
+    ctx.fillStyle = state.mode === "gameover" ? "#fb7185" : state.mode === "levelcomplete" ? "#34d399" : "#2dd4bf";
     ctx.fill();
     ctx.restore();
 
@@ -4674,6 +4714,70 @@
 
       drawHoloButton(state.buttons.resume, "RESUME", state.hoverTarget === "btn-resume", "#2dd4bf");
       drawHoloButton(state.buttons.restart, "RESTART SHIFT", state.hoverTarget === "btn-restart", "#38bdf8");
+    } else if (state.mode === "levelcomplete" && state.completedSummary) {
+      const sum = state.completedSummary;
+
+      // Glowing emerald check-shield badge
+      ctx.beginPath();
+      ctx.arc(450, cardY + 46, 20, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(52, 211, 153, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = "#34d399";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = "#a7f3d0";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(441, cardY + 46);
+      ctx.lineTo(447, cardY + 52);
+      ctx.lineTo(459, cardY + 39);
+      ctx.stroke();
+
+      ctx.font = '700 10.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#34d399";
+      ctx.fillText(`LEVEL ${sum.level}  •  ALL SYSTEMS ONLINE`, 450, cardY + 78);
+
+      ctx.font = '800 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#f0f9ff";
+      ctx.fillText("MISSION COMPLETED", 450, cardY + 108);
+
+      const stats = [
+        { label: "SCORE", value: String(sum.score), color: "#f0f9ff" },
+        { label: "SYSTEMS REPAIRED", value: `${sum.systemsCount} / ${sum.systemsCount}`, color: "#34d399" },
+        { label: "TIME REMAINING", value: `${sum.timeLeft.toFixed(1)}s`, color: "#38bdf8" },
+        { label: "PENALTIES", value: sum.penaltyTimeTotal > 0 ? `-${sum.penaltyTimeTotal}s` : "NONE", color: sum.penaltyTimeTotal > 0 ? "#fb7185" : "#34d399" },
+      ];
+      stats.forEach((st, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const sx = 281 + col * 184;
+        const sy = cardY + 124 + row * 52;
+        roundRect(sx, sy, 154, 42, 8);
+        ctx.fillStyle = "rgba(8, 32, 34, 0.85)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(52, 211, 153, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "#7ea3c4";
+        ctx.fillText(st.label, sx + 77, sy + 14);
+        ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = st.color;
+        ctx.fillText(st.value, sx + 77, sy + 32);
+      });
+
+      ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillText(
+        `NEXT: LEVEL ${sum.nextLevel} (${sum.nextCount} SYSTEMS • START: ${sum.nextFirstLabel})`,
+        450,
+        cardY + 236
+      );
+
+      drawHoloButton(state.buttons.continueBtn, "CONTINUE", state.hoverTarget === "btn-continue", "#34d399");
     } else if (state.mode === "gameover") {
       ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#fb7185";
