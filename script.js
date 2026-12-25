@@ -569,6 +569,7 @@
       trailTimer: 0,
       held: null,
       autoTarget: null, // { x, y, onArrive }
+      autoStuckTimer: 0,
       interactFlash: 0,
     },
     pods: STATION_DEFS.map((def) => ({
@@ -1506,7 +1507,28 @@
     doc.tilt += (targetTilt - doc.tilt) * (1 - Math.exp(-14 * dt));
 
     // Apply movement using axis-separated rectangle (AABB) collision detection
+    const prevX = doc.x;
+    const prevY = doc.y;
     moveDoctorWithCollisions(doc.vx * dt, doc.vy * dt);
+
+    // If auto-walk (click / 1-6) is physically blocked by a solid obstacle, stop cleanly
+    if (doc.autoTarget) {
+      const moved = Math.hypot(doc.x - prevX, doc.y - prevY);
+      if (doc.colliding && moved < 0.6) {
+        doc.autoStuckTimer = (doc.autoStuckTimer || 0) + dt;
+        if (doc.autoStuckTimer > 0.32) {
+          doc.autoTarget = null;
+          doc.autoStuckTimer = 0;
+          doc.vx = 0;
+          doc.vy = 0;
+          spawnFloat(doc.x, doc.y - 84, "PATH BLOCKED", "#fbbf24", 11);
+        }
+      } else {
+        doc.autoStuckTimer = 0;
+      }
+    } else {
+      doc.autoStuckTimer = 0;
+    }
 
     // Footstep sync puffs when sin(walkPhase) crosses zero while walking
     const sinNow = Math.sin(doc.walkPhase);
