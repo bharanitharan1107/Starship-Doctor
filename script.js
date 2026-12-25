@@ -27,6 +27,15 @@
     maxY: 448,
   };
 
+  // Interactive corridor navigation challenge obstacles (single source of truth for visuals + AABB collisions)
+  const DECK_OBSTACLES = [
+    { id: "barrier-west", kind: "obstacle", type: "barrier", label: "BARRIER", x: 288, y: 332, w: 62, h: 24 },
+    { id: "machine-west", kind: "machinery", type: "machine", label: "CTRL-M1", x: 294, y: 412, w: 54, h: 34 },
+    { id: "container-east", kind: "obstacle", type: "container", label: "CARGO-04", x: 550, y: 366, w: 66, h: 36 },
+    { id: "equip-left", kind: "obstacle", type: "equipment", label: "MED-KIT", x: 52, y: 340, w: 42, h: 26 },
+    { id: "equip-right", kind: "obstacle", type: "equipment", label: "TOOL-R2", x: 806, y: 340, w: 42, h: 26 },
+  ];
+
   // Solid rectangle colliders (AABB) matching rendered walls, pods, machinery, and floor obstacles
   const SOLID_OBSTACLES = [
     // Outer bulkhead walls & supply console deck
@@ -53,6 +62,9 @@
     { id: "junction-right", kind: "obstacle", x: 856, y: 344, w: 40, h: 34 },
     { id: "bollard-left", kind: "obstacle", x: 12, y: 412, w: 24, h: 24 },
     { id: "bollard-right", kind: "obstacle", x: 864, y: 412, w: 24, h: 24 },
+
+    // Navigation challenge corridor props (containers, barriers, control machine, equipment)
+    ...DECK_OBSTACLES,
   ];
 
   // ---------------------------------------------------------------------------
@@ -4648,6 +4660,173 @@
     }
   }
 
+  function drawDeckObstacles(layer) {
+    const t = state.time;
+    const docY = state.doctor.y;
+
+    for (const obs of DECK_OBSTACLES) {
+      const bottomY = obs.y + obs.h;
+      if (layer === "behind" && bottomY > docY) continue;
+      if (layer === "front" && bottomY <= docY) continue;
+
+      const { x, y, w, h } = obs;
+
+      // Grounded contact shadow
+      ctx.fillStyle = "rgba(0, 0, 0, 0.48)";
+      ctx.beginPath();
+      ctx.ellipse(x + w / 2, y + h + 2, w * 0.48, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (obs.type === "barrier") {
+        // Metallic hazard barrier blocking upper corridor lane
+        const topY = y - 10;
+        const barH = h + 10;
+        roundRect(x, topY, w, barH, 5);
+        const bg = ctx.createLinearGradient(x, topY, x, topY + barH);
+        bg.addColorStop(0, "#2f4461");
+        bg.addColorStop(0.55, "#162338");
+        bg.addColorStop(1, "#0a1220");
+        ctx.fillStyle = bg;
+        ctx.fill();
+        ctx.strokeStyle = "#4b6a91";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Hazard stripe band across front face
+        drawHazardStripe(ctx, x + 5, topY + 12, w - 10, 9, 7, "#090f1a", "rgba(245, 158, 11, 0.82)");
+
+        // Bolted end stanchions + blinking amber beacon caps
+        const blink = 0.5 + 0.5 * Math.sin(t * 5.2);
+        for (const sx of [x + 6, x + w - 12]) {
+          ctx.fillStyle = "#1f324d";
+          ctx.fillRect(sx, topY - 4, 6, barH + 4);
+          ctx.fillStyle = `rgba(251, 191, 36, ${(0.45 + blink * 0.55).toFixed(2)})`;
+          ctx.fillRect(sx + 1, topY - 3, 4, 4);
+        }
+        drawRivet(ctx, x + 16, topY + 6, 1.2);
+        drawRivet(ctx, x + w - 16, topY + 6, 1.2);
+      } else if (obs.type === "machine") {
+        // Glowing sci-fi diagnostic control machine
+        const topY = y - 18;
+        const fullH = h + 18;
+        roundRect(x, topY, w, fullH, 6);
+        const mg = ctx.createLinearGradient(x, topY, x, topY + fullH);
+        mg.addColorStop(0, "#243752");
+        mg.addColorStop(0.5, "#122036");
+        mg.addColorStop(1, "#08101e");
+        ctx.fillStyle = mg;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Glowing mini oscilloscope screen on top angled deck
+        roundRect(x + 7, topY + 6, w - 14, 18, 3);
+        ctx.fillStyle = "#030a14";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.5)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        for (let i = 3; i <= w - 17; i += 3) {
+          const wy = topY + 15 + Math.sin(t * 5.5 + i * 0.45) * 4;
+          if (i === 3) ctx.moveTo(x + 7 + i, wy);
+          else ctx.lineTo(x + 7 + i, wy);
+        }
+        ctx.stroke();
+
+        // Vent louvers & blinking status LEDs on lower cabinet face
+        for (let vy = topY + 30; vy < topY + fullH - 8; vy += 5) {
+          ctx.fillStyle = "#070e1a";
+          ctx.fillRect(x + 8, vy, w - 16, 2.5);
+        }
+        ctx.fillStyle = Math.sin(t * 4) > 0 ? "#2dd4bf" : "#0e7490";
+        ctx.fillRect(x + 8, topY + 26, 6, 3);
+        ctx.fillStyle = "#fbbf24";
+        ctx.fillRect(x + 17, topY + 26, 6, 3);
+      } else if (obs.type === "container") {
+        // Heavy ribbed cargo storage container blocking middle-right lane
+        const topY = y - 16;
+        const fullH = h + 16;
+        roundRect(x, topY, w, fullH, 6);
+        const cg = ctx.createLinearGradient(x, topY, x, topY + fullH);
+        cg.addColorStop(0, "#334763");
+        cg.addColorStop(0.28, "#1f3048");
+        cg.addColorStop(1, "#0d1726");
+        ctx.fillStyle = cg;
+        ctx.fill();
+        ctx.strokeStyle = "#526f94";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Recessed top lid bevel + ribbed steel reinforcements
+        roundRect(x + 5, topY + 4, w - 10, 12, 3);
+        ctx.fillStyle = "#263a56";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.2)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        for (let rx = x + 12; rx < x + w - 10; rx += 12) {
+          ctx.fillStyle = "rgba(5, 11, 22, 0.7)";
+          ctx.fillRect(rx, topY + 20, 3, fullH - 26);
+          ctx.fillStyle = "rgba(148, 192, 232, 0.14)";
+          ctx.fillRect(rx + 3, topY + 20, 1, fullH - 26);
+        }
+
+        // Amber latch trim, lock LED & cargo stencil
+        ctx.fillStyle = "rgba(251, 191, 36, 0.85)";
+        ctx.fillRect(x + 6, topY + 18, w - 12, 3);
+        ctx.fillStyle = "#34d399";
+        ctx.fillRect(x + w - 12, topY + 8, 5, 3);
+        ctx.font = '700 7.5px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(226, 241, 255, 0.72)";
+        ctx.fillText(obs.label, x + w / 2, topY + fullH - 7);
+      } else if (obs.type === "equipment") {
+        // Compact futuristic medical/engineering equipment cart
+        const topY = y - 14;
+        const fullH = h + 14;
+        roundRect(x, topY, w, fullH, 5);
+        const eg = ctx.createLinearGradient(x, topY, x, topY + fullH);
+        eg.addColorStop(0, "#2b4260");
+        eg.addColorStop(0.6, "#142338");
+        eg.addColorStop(1, "#091220");
+        ctx.fillStyle = eg;
+        ctx.fill();
+        ctx.strokeStyle = obs.id === "equip-left" ? "rgba(52, 211, 153, 0.52)" : "rgba(251, 191, 36, 0.52)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Top twin glowing canisters / tool tray
+        const c1 = obs.id === "equip-left" ? "#34d399" : "#38bdf8";
+        const c2 = obs.id === "equip-left" ? "#2dd4bf" : "#fbbf24";
+        roundRect(x + 7, topY - 4, 10, 12, 3);
+        ctx.fillStyle = c1;
+        ctx.fill();
+        roundRect(x + 22, topY - 4, 10, 12, 3);
+        ctx.fillStyle = c2;
+        ctx.fill();
+
+        // Medical cross or wrench stripe on cart front
+        if (obs.id === "equip-left") {
+          drawTreatmentSymbol("cross", x + w / 2, topY + 24, 9, "#34d399");
+        } else {
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillRect(x + 10, topY + 21, w - 20, 3);
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillRect(x + 14, topY + 27, w - 28, 3);
+        }
+
+        // Corner rivets
+        drawRivet(ctx, x + 5, topY + fullH - 5, 1.1);
+        drawRivet(ctx, x + w - 5, topY + fullH - 5, 1.1);
+      }
+    }
+  }
+
   function drawLevel1Guidance() {
     if (state.mode !== "playing" || state.ordersCompleted !== 0) return;
     const step = state.repairOrderIndex;
@@ -4730,7 +4909,10 @@
     }
 
     drawLevel1Guidance();
+    // Navigation challenge corridor props drawn with 2.5D Y-depth sorting around the doctor
+    drawDeckObstacles("behind");
     drawDoctor();
+    drawDeckObstacles("front");
     drawSupplyDeck(nearest);
     drawRepairBeams();
     drawActiveRepairFX();

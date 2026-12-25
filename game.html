@@ -1,53 +1,56 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Starship Doctor</title>
-  <link rel="stylesheet" href="style.css" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Starship Doctor</title>
+    <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
-  <div class="ambient-grid" aria-hidden="true"></div>
-  <div class="ambient-stars" aria-hidden="true"></div>
+    <div class="ambient-grid" aria-hidden="true"></div>
+    <div class="ambient-stars" aria-hidden="true"></div>
 
-  <main class="shell">
-    <header class="frame-header">
-      <div class="brand">
-        <span class="status-dot" aria-hidden="true"></span>
-        <h1>Starship Doctor</h1>
-        <span class="deck-tag">MED-BAY 04 // 900&times;540</span>
-      </div>
-      <div class="header-actions">
-        <button id="muteBtn" class="hud-btn" type="button" title="Toggle Sound (M)" aria-pressed="false">
-          SFX: ON
-        </button>
-        <button id="pauseBtn" class="hud-btn" type="button" title="Pause / Resume (P)" disabled>
-          PAUSE
-        </button>
-      </div>
-    </header>
+    <main class="shell">
+        <header class="frame-header">
+            <div class="brand">
+                <span class="status-dot" aria-hidden="true"></span>
+                <h1>Starship Doctor</h1>
+                <span class="deck-tag">MED-BAY 04 // 900&times;540</span>
+            </div>
+            <div class="header-actions">
+                <button id="muteBtn" class="hud-btn" type="button" title="Toggle Sound (M)" aria-pressed="false">
+                    SFX: ON
+                </button>
+                <button id="pauseBtn" class="hud-btn" type="button" title="Pause / Resume (P)" disabled>
+                    PAUSE
+                </button>
+            </div>
+        </header>
 
-    <section class="viewport-frame" aria-label="Starship Doctor Game Canvas">
-      <span class="corner tl" aria-hidden="true"></span>
-      <span class="corner tr" aria-hidden="true"></span>
-      <span class="corner bl" aria-hidden="true"></span>
-      <span class="corner br" aria-hidden="true"></span>
+        <section class="viewport-frame" aria-label="Starship Doctor Game Canvas">
+            <span class="corner tl" aria-hidden="true"></span>
+            <span class="corner tr" aria-hidden="true"></span>
+            <span class="corner bl" aria-hidden="true"></span>
+            <span class="corner br" aria-hidden="true"></span>
 
-      <canvas id="gameCanvas" width="900" height="540">
-        Your browser does not support HTML5 Canvas. Please use a modern browser to play Starship Doctor.
-      </canvas>
-    </section>
+            <canvas id="gameCanvas" width="900" height="540">
+                Your browser does not support HTML5 Canvas. Please use a modern browser to play Starship Doctor.
+            </canvas>
+        </section>
 
-    <footer class="frame-footer" aria-label="Controls">
-      <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
-      <span><kbd>E</kbd> Interact</span>
-      <span><kbd>1-6</kbd> Quick Station</span>
-      <span><kbd>Click</kbd> Move &amp; Repair</span>
-      <span><kbd>P</kbd> Pause</span>
-      <span><kbd>M</kbd> Mute</span>
-    </footer>
-  </main>
+        <footer class="frame-footer" aria-label="Controls">
+            <span><kbd>WASD</kbd> / <kbd>Arrows</kbd> Move</span>
+            <span><kbd>E</kbd> Interact</span>
+            <span><kbd>1-6</kbd> Quick Station</span>
+            <span><kbd>Click</kbd> Move &amp; Repair</span>
+            <span><kbd>P</kbd> Pause</span>
+            <span><kbd>M</kbd> Mute</span>
+        </footer>
+    </main>
 
-  <script src="script.js"></script>
+    <script src="script.js"></script>
 </body>
+
 </html>
