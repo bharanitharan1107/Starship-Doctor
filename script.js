@@ -12,6 +12,7 @@
   const WRONG_REPAIR_PENALTY = 5; // Exact 5-second penalty for incorrect repair attempts
   const MISSION_DURATION = 90; // 90-second countdown timer per level
   const POINTS_PER_REPAIR = 100; // Exact 100 points awarded for each correct repair
+  const HAZARD_PENALTY_SECONDS = 5; // Time penalty on colliding with a moving hazard
 
   // Level 1 teaches a clear two-step repair sequence (Power left -> Oxygen right).
   // Levels 2+ escalate to full 6-system engineering protocols.
@@ -479,7 +480,14 @@
     ctx.lineWidth = 2;
     ctx.strokeRect(pRect.x + 0.5, pRect.y + 0.5, pRect.w - 1, pRect.h - 1);
 
-    // Visualize exact INTERACTION_RANGE radius around the player
+    // Visualize moving hazards & exact INTERACTION_RANGE radius around the player
+    for (const hz of state.hazards) {
+      ctx.fillStyle = "rgba(244, 63, 94, 0.22)";
+      ctx.fillRect(hz.x, hz.y, hz.w, hz.h);
+      ctx.strokeStyle = "#fb7185";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(hz.x + 0.5, hz.y + 0.5, hz.w - 1, hz.h - 1);
+    }
     ctx.strokeStyle = state.nearbyStation ? "rgba(52, 211, 153, 0.6)" : "rgba(56, 189, 248, 0.35)";
     ctx.lineWidth = 1.4;
     ctx.setLineDash([5, 5]);
@@ -561,6 +569,8 @@
     completedSummary: null, // { level, score, timeLeft, systemsCount, wrongRepairs, penaltyTimeTotal, nextLevel, nextCount, nextFirstLabel }
     environmentLevel: 1, // 1 = Med-Bay 04 (cyan), 2+ = Advanced Sector 07 (cobalt-violet/gold)
     levelTransition: null, // { timer, duration, swapped, targetLevel }
+    hazards: [],
+    hazardHits: 0,
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -583,6 +593,7 @@
       collider: { offsetX: -17, offsetY: -10, w: 34, h: 14 },
       colliding: false,
       lastObstacle: null,
+      invulnTimer: 0,
       animState: "idle", // "idle" | "walk"
       direction: "down", // "left" | "right" | "up" | "down"
       facing: 1,         // -1 left | 1 right
@@ -883,6 +894,152 @@
     doc.interactFlash = 0;
     doc.colliding = false;
     doc.lastObstacle = null;
+    doc.invulnTimer = 0;
+  }
+
+  function buildLevelHazards(envLevel = 1) {
+    const adv = envLevel >= 2;
+    const list = [
+      // 1. Moving Electrical Hazard (patrolling high-voltage spark arc drone)
+      {
+        id: "arc-center",
+        type: "arc",
+        label: "VOLT ARC",
+        x: 372,
+        y: 350,
+        w: 50,
+        h: 16,
+        minX: 366,
+        maxX: 534 - 50,
+        minY: 350,
+        maxY: 350,
+        vx: adv ? 104 : 60,
+        vy: 0,
+        phase: 0,
+        sparkTimer: 0.2,
+      },
+    ];
+
+    if (adv) {
+      // 2. Animated Energy Obstacle (sweeping vertical neon-violet plasma orb on east corridor)
+      list.push({
+        id: "plasma-east",
+        type: "plasma",
+        label: "PLASMA ORB",
+        x: 656,
+        y: 344,
+        w: 28,
+        h: 28,
+        minX: 656,
+        maxX: 656,
+        minY: 340,
+        maxY: 420,
+        vx: 0,
+        vy: 86,
+        phase: 1.2,
+        sparkTimer: 0.22,
+      });
+
+      // 3. Moving Danger Zone (drifting crimson radiation/arc field patrolling west corridor)
+      list.push({
+        id: "danger-west",
+        type: "danger",
+        label: "DANGER ZONE",
+        x: 158,
+        y: 374,
+        w: 72,
+        h: 36,
+        minX: 112,
+        maxX: 286 - 72,
+        minY: 366,
+        maxY: 398,
+        vx: 62,
+        vy: 28,
+        phase: 2.5,
+        sparkTimer: 0.35,
+      });
+    }
+
+    state.hazards = list;
+  }
+
+  function updateHazards(dt) {
+    const doc = state.doctor;
+    if (doc.invulnTimer > 0) doc.invulnTimer = Math.max(0, doc.invulnTimer - dt);
+
+    const pRect = getDoctorCollider();
+
+    for (const hz of state.hazards) {
+      hz.phase += dt;
+      hz.x += hz.vx * dt;
+      hz.y += hz.vy * dt;
+
+      if (hz.x <= hz.minX) {
+        hz.x = hz.minX;
+        hz.vx = Math.abs(hz.vx);
+      } else if (hz.x >= hz.maxX) {
+        hz.x = hz.maxX;
+        hz.vx = -Math.abs(hz.vx);
+      }
+
+      if (hz.y <= hz.minY) {
+        hz.y = hz.minY;
+        hz.vy = Math.abs(hz.vy);
+      } else if (hz.y >= hz.maxY) {
+        hz.y = hz.maxY;
+        hz.vy = -Math.abs(hz.vy);
+      }
+
+      // Ambient sparks along active electrical & plasma hazards
+      hz.sparkTimer -= dt;
+      if (hz.sparkTimer <= 0) {
+        hz.sparkTimer = hz.type === "arc" ? 0.24 : 0.36;
+        const cx = hz.x + hz.w / 2;
+        const cy = hz.y + hz.h / 2;
+        const sc = hz.type === "arc" ? "#fde047" : hz.type === "plasma" ? "#c4b5fd" : "#fb7185";
+        spawnSparks(cx + rand(-hz.w * 0.3, hz.w * 0.3), cy + rand(-4, 4), sc, 1, 110);
+      }
+
+      // Continuous AABB collision check between moving hazard and astronaut footprint
+      if (doc.invulnTimer <= 0 && rectsOverlap(pRect, hz)) {
+        const hzCx = hz.x + hz.w / 2;
+        const hzCy = hz.y + hz.h / 2;
+        const dx = doc.x - hzCx;
+        const dy = doc.y - hzCy;
+        const len = Math.hypot(dx, dy) || 1;
+
+        // Safe knockback using solid obstacle resolver so player never clips into walls
+        moveDoctorWithCollisions((dx / len) * 24, (dy / len) * 18);
+
+        doc.invulnTimer = 1.4;
+        state.combo = 0;
+        state.hazardHits += 1;
+        state.penaltyTimeTotal += HAZARD_PENALTY_SECONDS;
+        state.missionTimer = Math.max(0, state.missionTimer - HAZARD_PENALTY_SECONDS);
+        state.penaltyFlash = 1.0;
+        state.flashAlpha = 0.24;
+        state.flashColor = "#fb7185";
+        triggerShake(7.5, 0.26);
+
+        const msg = hz.type === "arc" ? "ZAPPED!" : hz.type === "plasma" ? "ENERGY HIT!" : "HAZARD HIT!";
+        spawnSparks(doc.x, doc.y - 20, "#fde047", 14, 210);
+        spawnFloat(doc.x, doc.y - 84, `${msg} -${HAZARD_PENALTY_SECONDS}s`, "#fb7185", 14);
+        spawnFloat(126, 54, `-${HAZARD_PENALTY_SECONDS}s`, "#fb7185", 14);
+        pushAlert(
+          "emergency",
+          `HAZARD CONTACT  •  -${HAZARD_PENALTY_SECONDS}s PENALTY`,
+          `Hit ${hz.label}! Dodge moving hazards while completing the repair order.`,
+          2.6,
+          true
+        );
+        AudioFX.wrong();
+
+        if (state.missionTimer <= 0) {
+          endGame("MISSION TIME EXPIRED");
+          return;
+        }
+      }
+    }
   }
 
   function startNewGame() {
@@ -898,7 +1055,9 @@
     state.shift = 1;
     state.environmentLevel = 1;
     state.levelTransition = null;
+    state.hazardHits = 0;
     buildStaticInterior(1);
+    buildLevelHazards(1);
     state.spawnTimer = 0.65;
     state.shakeTime = 0;
     state.flashAlpha = 0.28;
@@ -1494,6 +1653,7 @@
         // 3. Load the advanced environment (hull palette, stencils, and Level 2+ barriers)
         state.environmentLevel = tr.targetLevel;
         buildStaticInterior(tr.targetLevel);
+        buildLevelHazards(tr.targetLevel);
         // 4. Clear transient VFX and initialize the new repair sequence
         state.particles.length = 0;
         state.sparkStreaks.length = 0;
@@ -1727,6 +1887,10 @@
       endGame("MISSION TIME EXPIRED");
       return;
     }
+
+    // Update continuous moving hazards & check player collisions
+    updateHazards(dt);
+    if (state.mode !== "playing") return;
 
     // Decay active repair laser beams
     for (let i = state.repairBeams.length - 1; i >= 0; i--) {
@@ -4089,6 +4253,11 @@
       tilt: doc.tilt,
     };
 
+    // Subtle blinking invulnerability feedback right after a hazard zap
+    if (doc.invulnTimer > 0 && Math.floor(state.time * 18) % 2 === 0) {
+      ctx.globalAlpha = 0.42;
+    }
+
     if (doc.backBlend >= 0.5) {
       drawDoctorFrontBack(true, opts);
     } else if (doc.frontBlend >= 0.5) {
@@ -5597,6 +5766,147 @@
     ctx.restore();
   }
 
+  function drawHazards() {
+    if (state.mode === "title") return;
+    const t = state.time;
+
+    for (const hz of state.hazards) {
+      const cx = hz.x + hz.w / 2;
+      const cy = hz.y + hz.h / 2;
+
+      if (hz.type === "arc") {
+        // Subtle horizontal patrol guide rail
+        ctx.save();
+        ctx.strokeStyle = "rgba(253, 224, 71, 0.2)";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 6]);
+        ctx.beginPath();
+        ctx.moveTo(hz.minX, cy);
+        ctx.lineTo(hz.maxX + hz.w, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Ambient glow halo around electrical arc
+        const glow = ctx.createRadialGradient(cx, cy, 4, cx, cy, 38);
+        glow.addColorStop(0, "rgba(253, 224, 71, 0.34)");
+        glow.addColorStop(0.5, "rgba(56, 189, 248, 0.14)");
+        glow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Twin hovering emitter nodes
+        for (const nx of [hz.x + 6, hz.x + hz.w - 6]) {
+          ctx.fillStyle = "#1f2937";
+          ctx.beginPath();
+          ctx.arc(nx, cy, 6.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#fde047";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = "#fef08a";
+          ctx.beginPath();
+          ctx.arc(nx, cy, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Live crackling jagged lightning bolt between emitters
+        ctx.shadowColor = "#fde047";
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = "#fef08a";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(hz.x + 10, cy);
+        for (let i = 1; i <= 4; i++) {
+          const bx = hz.x + 10 + i * ((hz.w - 20) / 5);
+          const by = cy + Math.sin(t * 36 + i * 2.9 + hz.phase) * 6.5;
+          ctx.lineTo(bx, by);
+        }
+        ctx.lineTo(hz.x + hz.w - 10, cy);
+        ctx.stroke();
+        ctx.restore();
+      } else if (hz.type === "plasma") {
+        // Vertical track rail for animated plasma energy obstacle
+        ctx.save();
+        ctx.strokeStyle = "rgba(167, 139, 250, 0.25)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(cx, hz.minY + 4);
+        ctx.lineTo(cx, hz.maxY + hz.h - 4);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Radiant plasma aura
+        const pGlow = ctx.createRadialGradient(cx, cy, 3, cx, cy, 32);
+        pGlow.addColorStop(0, "rgba(233, 213, 255, 0.65)");
+        pGlow.addColorStop(0.4, "rgba(167, 139, 250, 0.35)");
+        pGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+        ctx.fillStyle = pGlow;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 32, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Spinning concentric energy containment rings
+        ctx.translate(cx, cy);
+        for (let i = 0; i < 2; i++) {
+          ctx.save();
+          ctx.rotate(t * (i === 0 ? 4.2 : -3.6) + i * 1.1);
+          ctx.strokeStyle = i === 0 ? "#c4b5fd" : "#f472b6";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(0, 0, 15, 6.5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Bright plasma orb core
+        ctx.fillStyle = "#ffffff";
+        ctx.shadowColor = "#a78bfa";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (hz.type === "danger") {
+        // Drifting crimson radiation / arc danger zone with scrolling hazard stripes
+        const pulse = 0.5 + 0.5 * Math.sin(t * 7 + hz.phase);
+        ctx.save();
+        roundRect(hz.x, hz.y, hz.w, hz.h, 8);
+        ctx.fillStyle = `rgba(225, 29, 72, ${(0.18 + pulse * 0.14).toFixed(3)})`;
+        ctx.fill();
+
+        ctx.save();
+        roundRect(hz.x, hz.y, hz.w, hz.h, 8);
+        ctx.clip();
+        ctx.strokeStyle = `rgba(251, 113, 133, ${(0.34 + pulse * 0.25).toFixed(3)})`;
+        ctx.lineWidth = 3;
+        const offset = (t * 28) % 14;
+        for (let sx = hz.x - hz.h - 14; sx < hz.x + hz.w + hz.h; sx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(sx + offset, hz.y + hz.h);
+          ctx.lineTo(sx + offset + hz.h, hz.y);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        roundRect(hz.x, hz.y, hz.w, hz.h, 8);
+        ctx.strokeStyle = `rgba(251, 113, 133, ${(0.55 + pulse * 0.45).toFixed(3)})`;
+        ctx.lineWidth = 1.8;
+        ctx.stroke();
+
+        // Warning glyph & mini tag
+        ctx.font = '800 11px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#ffe4e6";
+        ctx.fillText("⚠ DANGER", cx, cy + 0.5);
+        ctx.restore();
+      }
+    }
+  }
+
   function render() {
     ctx.save();
 
@@ -5618,6 +5928,7 @@
     }
 
     drawLevel1Guidance();
+    drawHazards();
     // Navigation challenge corridor props drawn with 2.5D Y-depth sorting around the doctor
     drawDeckObstacles("behind");
     drawDoctor();
@@ -5697,6 +6008,8 @@
       environmentLevel: state.environmentLevel,
       environment: isAdvancedEnvironment() ? "advanced" : "standard",
       transitioning: Boolean(state.levelTransition),
+      hazardCount: state.hazards.length,
+      hazardHits: state.hazardHits,
       interactionRange: INTERACTION_RANGE,
       nearbyStation: state.nearbyStation,
       nearbyDistance: state.nearbyDistance,
