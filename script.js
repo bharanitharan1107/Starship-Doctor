@@ -13,6 +13,7 @@
   const MISSION_DURATION = 90; // 90-second countdown timer per level
   const POINTS_PER_REPAIR = 100; // Exact 100 points awarded for each correct repair
   const HAZARD_PENALTY_SECONDS = 5; // Time penalty on colliding with a moving hazard
+  const TOTAL_LEVELS = 2; // Complete Level 1 & Level 2 to achieve Mission Success
 
   // Level 1: 2-step onboarding (Power -> Oxygen).
   // Level 2: 4-step emergency sequence (Reactor -> Life Support -> Navigation -> Communications).
@@ -777,7 +778,8 @@
       restart: { x: 325, y: 282, w: 250, h: 38 },
       soundPause: { x: 325, y: 330, w: 250, h: 38 },
       mainMenu: { x: 325, y: 378, w: 250, h: 38 },
-      playAgain: { x: 342, y: 374, w: 216, h: 46 },
+      playAgain: { x: 256, y: 374, w: 186, h: 46 },
+      endMenu: { x: 458, y: 374, w: 186, h: 46 },
       continueBtn: { x: 342, y: 374, w: 216, h: 46 },
     },
     keys: new Set(),
@@ -1421,6 +1423,30 @@
         spawnShockwave(s.x, s.y, s.color, 110);
       });
       AudioFX.missionComplete();
+      // Both levels completed -> full Mission Success win state!
+      if (state.ordersCompleted >= TOTAL_LEVELS) {
+        if (state.score > state.highScore) {
+          state.highScore = state.score;
+          saveHighScore(state.highScore);
+        }
+        state.completedSummary = {
+          level: finishedLevel,
+          score: state.score,
+          timeLeft: state.missionTimer,
+          systemsCount: state.saved,
+          wrongRepairs: state.wrongRepairs,
+          penaltyTimeTotal: state.penaltyTimeTotal,
+          livesLeft: state.lives,
+        };
+        state.activeRepair = null;
+        state.doctor.autoTarget = null;
+        state.keys.clear();
+        state.mode = "victory";
+        state.alertBanner = null;
+        syncButtons();
+        return;
+      }
+
       const nextSeq = REPAIR_SEQUENCES[state.ordersCompleted % REPAIR_SEQUENCES.length];
       const nextFirst = getStation(nextSeq[0]);
       state.completedSummary = {
@@ -1634,7 +1660,7 @@
       return;
     }
 
-    if (state.mode === "gameover" && (code === "Enter" || code === "Space")) {
+    if ((state.mode === "gameover" || state.mode === "victory") && (code === "Enter" || code === "Space")) {
       startNewGame();
       return;
     }
@@ -1732,9 +1758,11 @@
       return;
     }
 
-    if (state.mode === "gameover") {
+    if (state.mode === "gameover" || state.mode === "victory") {
       if (pointInRect(pt.x, pt.y, state.buttons.playAgain)) {
         startNewGame();
+      } else if (pointInRect(pt.x, pt.y, state.buttons.endMenu)) {
+        goToMainMenu();
       }
       return;
     }
@@ -1782,8 +1810,10 @@
     if (state.mode === "levelcomplete") {
       return pointInRect(px, py, state.buttons.continueBtn) ? "btn-continue" : null;
     }
-    if (state.mode === "gameover") {
-      return pointInRect(px, py, state.buttons.playAgain) ? "btn-again" : null;
+    if (state.mode === "gameover" || state.mode === "victory") {
+      if (pointInRect(px, py, state.buttons.playAgain)) return "btn-again";
+      if (pointInRect(px, py, state.buttons.endMenu)) return "btn-end-menu";
+      return null;
     }
     for (const st of state.pods) {
       if (
@@ -5483,9 +5513,9 @@
         ? 364
         : state.mode === "title" || state.mode === "paused"
           ? 336
-          : state.mode === "gameover" || state.mode === "levelcomplete"
-            ? 314
-            : 284;
+          : state.mode === "gameover" || state.mode === "levelcomplete" || state.mode === "victory"
+          ? 314
+          : 284;
     const cardX = (WIDTH - cardW) / 2;
     const cardY = (HEIGHT - cardH) / 2 + 12;
 
@@ -5496,13 +5526,27 @@
     bg.addColorStop(1, "rgba(5, 13, 28, 0.97)");
     ctx.fillStyle = bg;
     ctx.fill();
-    ctx.strokeStyle = state.mode === "levelcomplete" ? "rgba(52, 211, 153, 0.7)" : "rgba(56, 189, 248, 0.55)";
+    ctx.strokeStyle =
+      state.mode === "victory"
+        ? "rgba(251, 191, 36, 0.78)"
+        : state.mode === "levelcomplete"
+          ? "rgba(52, 211, 153, 0.7)"
+          : state.mode === "gameover"
+            ? "rgba(251, 113, 133, 0.7)"
+            : "rgba(56, 189, 248, 0.55)";
     ctx.lineWidth = 2;
     ctx.stroke();
 
     // Futuristic corner bracket accents on menu card
     const bLen = 18;
-    ctx.strokeStyle = state.mode === "gameover" ? "#fb7185" : state.mode === "levelcomplete" ? "#34d399" : "#38bdf8";
+    ctx.strokeStyle =
+      state.mode === "victory"
+        ? "#fbbf24"
+        : state.mode === "gameover"
+          ? "#fb7185"
+          : state.mode === "levelcomplete"
+            ? "#34d399"
+            : "#38bdf8";
     ctx.lineWidth = 2.5;
     for (const [cx, cy, sx, sy] of [
       [cardX, cardY, 1, 1],
@@ -5693,20 +5737,87 @@
       );
 
       drawHoloButton(state.buttons.continueBtn, "CONTINUE", state.hoverTarget === "btn-continue", "#34d399");
+    } else if (state.mode === "victory" && state.completedSummary) {
+      const sum = state.completedSummary;
+
+      // Glowing golden-emerald victory badge
+      ctx.beginPath();
+      ctx.arc(450, cardY + 46, 21, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(251, 191, 36, 0.16)";
+      ctx.fill();
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.strokeStyle = "#6ee7b7";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(441, cardY + 46);
+      ctx.lineTo(447, cardY + 52);
+      ctx.lineTo(459, cardY + 39);
+      ctx.stroke();
+
+      ctx.font = '700 10.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText(`ALL ${TOTAL_LEVELS} LEVELS CLEARED  •  SHIP SAVED`, 450, cardY + 78);
+
+      ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#f0f9ff";
+      ctx.fillText("MISSION SUCCESS", 450, cardY + 108);
+
+      const stats = [
+        { label: "FINAL SCORE", value: String(sum.score), color: "#f0f9ff" },
+        { label: "SYSTEMS FIXED", value: String(sum.systemsCount), color: "#34d399" },
+        { label: "HEALTH LEFT", value: `${sum.livesLeft} / ${state.maxLives}`, color: "#38bdf8" },
+        { label: "HIGH SCORE", value: String(state.highScore), color: "#fbbf24" },
+      ];
+      stats.forEach((st, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const sx = 281 + col * 184;
+        const sy = cardY + 124 + row * 52;
+        roundRect(sx, sy, 154, 42, 8);
+        ctx.fillStyle = "rgba(8, 32, 34, 0.85)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(251, 191, 36, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "#7ea3c4";
+        ctx.fillText(st.label, sx + 77, sy + 14);
+        ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = st.color;
+        ctx.fillText(st.value, sx + 77, sy + 32);
+      });
+
+      ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = sum.penaltyTimeTotal > 0 ? "#fda4af" : "#6ee7b7";
+      ctx.fillText(
+        sum.penaltyTimeTotal > 0
+          ? `TIME LEFT: ${sum.timeLeft.toFixed(1)}s  •  PENALTIES: -${sum.penaltyTimeTotal}s`
+          : `TIME LEFT: ${sum.timeLeft.toFixed(1)}s  •  PERFECT ORDER!`,
+        450,
+        cardY + 236
+      );
+
+      drawHoloButton(state.buttons.playAgain, "PLAY AGAIN", state.hoverTarget === "btn-again", "#34d399");
+      drawHoloButton(state.buttons.endMenu, "MAIN MENU", state.hoverTarget === "btn-end-menu", "#38bdf8");
     } else if (state.mode === "gameover") {
-      ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
+      ctx.font = '700 11px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#fb7185";
       ctx.fillText(state.endReason, 450, cardY + 52);
 
       ctx.font = '800 32px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#f0f9ff";
-      ctx.fillText("SHIFT ENDED", 450, cardY + 90);
+      ctx.fillText("MISSION FAILED", 450, cardY + 90);
 
       // Summary stats grid
       const stats = [
         { label: "FINAL SCORE", value: String(state.score), color: "#f0f9ff" },
         { label: "SYSTEMS FIXED", value: String(state.saved), color: "#34d399" },
-        { label: "BEST COMBO", value: `x${Math.max(1, state.bestCombo)}`, color: "#fbbf24" },
+        { label: "HEALTH LEFT", value: `${state.lives} / ${state.maxLives}`, color: "#fb7185" },
         { label: "HIGH SCORE", value: String(state.highScore), color: "#38bdf8" },
       ];
       stats.forEach((st, i) => {
@@ -5717,7 +5828,7 @@
         roundRect(sx, sy, 154, 44, 8);
         ctx.fillStyle = "rgba(12, 30, 56, 0.85)";
         ctx.fill();
-        ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+        ctx.strokeStyle = "rgba(251, 113, 133, 0.3)";
         ctx.lineWidth = 1;
         ctx.stroke();
 
@@ -5740,7 +5851,8 @@
         );
       }
 
-      drawHoloButton(state.buttons.playAgain, "PLAY AGAIN", state.hoverTarget === "btn-again", "#2dd4bf");
+      drawHoloButton(state.buttons.playAgain, "RESTART", state.hoverTarget === "btn-again", "#fb7185");
+      drawHoloButton(state.buttons.endMenu, "MAIN MENU", state.hoverTarget === "btn-end-menu", "#38bdf8");
     }
   }
 
