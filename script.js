@@ -38,6 +38,12 @@
     { id: "equip-right", kind: "obstacle", type: "equipment", label: "TOOL-R2", x: 806, y: 340, w: 42, h: 26 },
   ];
 
+  // Additional solid deck barriers loaded in Level 2+ (Advanced Environment)
+  const ADVANCED_OBSTACLES = [
+    { id: "barrier-adv-west", kind: "obstacle", type: "barrier", label: "ADV-W", x: 118, y: 398, w: 46, h: 18 },
+    { id: "barrier-adv-east", kind: "obstacle", type: "barrier", label: "ADV-E", x: 736, y: 398, w: 46, h: 18 },
+  ];
+
   // Solid rectangle colliders (AABB) matching rendered walls, pods, machinery, and floor obstacles
   const SOLID_OBSTACLES = [
     // Outer bulkhead walls & supply console deck
@@ -341,8 +347,24 @@
     };
   }
 
+  function isAdvancedEnvironment() {
+    return state.environmentLevel >= 2;
+  }
+
+  function getActiveDeckObstacles() {
+    return isAdvancedEnvironment()
+      ? [...DECK_OBSTACLES, ...ADVANCED_OBSTACLES]
+      : DECK_OBSTACLES;
+  }
+
+  function getActiveSolidObstacles() {
+    return isAdvancedEnvironment()
+      ? [...SOLID_OBSTACLES, ...ADVANCED_OBSTACLES]
+      : SOLID_OBSTACLES;
+  }
+
   function findCollidingObstacle(rect) {
-    for (const obs of SOLID_OBSTACLES) {
+    for (const obs of getActiveSolidObstacles()) {
       if (rectsOverlap(rect, obs)) return obs;
     }
     return null;
@@ -351,13 +373,14 @@
   function moveDoctorWithCollisions(dx, dy) {
     const doc = state.doctor;
     const col = doc.collider;
+    const activeObstacles = getActiveSolidObstacles();
     let hitObstacle = null;
 
     // 1. Resolve X-axis independently so diagonal contact slides smoothly along walls
     if (dx !== 0) {
       doc.x += dx;
       const rectX = getDoctorCollider(doc.x, doc.y);
-      for (const obs of SOLID_OBSTACLES) {
+      for (const obs of activeObstacles) {
         if (!rectsOverlap(rectX, obs)) continue;
         if (dx > 0) {
           doc.x = obs.x - (col.offsetX + col.w);
@@ -374,7 +397,7 @@
     if (dy !== 0) {
       doc.y += dy;
       const rectY = getDoctorCollider(doc.x, doc.y);
-      for (const obs of SOLID_OBSTACLES) {
+      for (const obs of activeObstacles) {
         if (!rectsOverlap(rectY, obs)) continue;
         if (dy > 0) {
           doc.y = obs.y - (col.offsetY + col.h);
@@ -430,7 +453,7 @@
   function drawDebugColliders() {
     if (!state.showColliders) return;
     ctx.save();
-    for (const obs of SOLID_OBSTACLES) {
+    for (const obs of getActiveSolidObstacles()) {
       const color =
         obs.kind === "wall"
           ? "rgba(251, 191, 36, 0.7)"
@@ -534,6 +557,8 @@
     lastRejectedStation: null,
     alertBanner: null, // { type, title, message, timer, duration }
     completedSummary: null, // { level, score, timeLeft, systemsCount, wrongRepairs, penaltyTimeTotal, nextLevel, nextCount, nextFirstLabel }
+    environmentLevel: 1, // 1 = Med-Bay 04 (cyan), 2+ = Advanced Sector 07 (cobalt-violet/gold)
+    levelTransition: null, // { timer, duration, swapped, targetLevel }
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -809,6 +834,35 @@
     muteBtn.setAttribute("aria-pressed", String(AudioFX.muted));
   }
 
+  function resetDoctorPosition() {
+    const doc = state.doctor;
+    doc.x = 450;
+    doc.y = 386;
+    doc.vx = 0;
+    doc.vy = 0;
+    doc.animState = "idle";
+    doc.direction = "down";
+    doc.facing = 1;
+    doc.facingBlend = 1;
+    doc.frontBlend = 1;
+    doc.backBlend = 0;
+    doc.moveBlend = 0;
+    doc.turnSqueeze = 1;
+    doc.squashY = 1;
+    doc.squashVel = 0;
+    doc.tilt = 0;
+    doc.idlePhase = 0;
+    doc.walkPhase = 0;
+    doc.prevSinPhase = 0;
+    doc.trailTimer = 0;
+    doc.held = null;
+    doc.autoTarget = null;
+    doc.autoStuckTimer = 0;
+    doc.interactFlash = 0;
+    doc.colliding = false;
+    doc.lastObstacle = null;
+  }
+
   function startNewGame() {
     AudioFX.unlock();
     AudioFX.start();
@@ -820,6 +874,9 @@
     state.bestCombo = 0;
     state.lives = state.maxLives;
     state.shift = 1;
+    state.environmentLevel = 1;
+    state.levelTransition = null;
+    buildStaticInterior(1);
     state.spawnTimer = 0.65;
     state.shakeTime = 0;
     state.flashAlpha = 0.28;
@@ -828,30 +885,7 @@
     state.floats.length = 0;
     state.keys.clear();
 
-    state.doctor.x = 450;
-    state.doctor.y = 386;
-    state.doctor.vx = 0;
-    state.doctor.vy = 0;
-    state.doctor.animState = "idle";
-    state.doctor.direction = "down";
-    state.doctor.facing = 1;
-    state.doctor.facingBlend = 1;
-    state.doctor.frontBlend = 1;
-    state.doctor.backBlend = 0;
-    state.doctor.moveBlend = 0;
-    state.doctor.turnSqueeze = 1;
-    state.doctor.squashY = 1;
-    state.doctor.squashVel = 0;
-    state.doctor.tilt = 0;
-    state.doctor.idlePhase = 0;
-    state.doctor.walkPhase = 0;
-    state.doctor.prevSinPhase = 0;
-    state.doctor.trailTimer = 0;
-    state.doctor.held = null;
-    state.doctor.autoTarget = null;
-    state.doctor.interactFlash = 0;
-    state.doctor.colliding = false;
-    state.doctor.lastObstacle = null;
+    resetDoctorPosition();
 
     state.ordersCompleted = 0;
     state.wrongRepairs = 0;
@@ -889,16 +923,17 @@
   }
 
   function continueToNextLevel() {
-    if (state.mode !== "levelcomplete") return;
+    if (state.mode !== "levelcomplete" || state.levelTransition) return;
     AudioFX.unlock();
     AudioFX.start();
-    state.mode = "playing";
-    state.completedSummary = null;
+    // Kick off a smooth fade-out -> swap environment -> reset position -> fade-in transition
+    state.levelTransition = {
+      timer: 0,
+      duration: 1.15,
+      swapped: false,
+      targetLevel: state.ordersCompleted + 1,
+    };
     state.keys.clear();
-    state.flashAlpha = 0.24;
-    state.flashColor = "#38bdf8";
-    loadRepairProtocol(state.ordersCompleted, true);
-    syncButtons();
   }
 
   function endGame(reason = "SHIP INTEGRITY LOST") {
@@ -1425,6 +1460,35 @@
       if (f.life <= 0) state.floats.splice(i, 1);
     }
 
+    // Handle smooth animated Level 1 -> Level 2 (and higher) environment transition
+    if (state.levelTransition) {
+      const tr = state.levelTransition;
+      tr.timer += dt;
+      if (!tr.swapped && tr.timer >= tr.duration * 0.5) {
+        tr.swapped = true;
+        // 1. Preserve player's score, saved count, bestCombo, and highScore untouched!
+        // 2. Reset player position cleanly to center spawn
+        resetDoctorPosition();
+        // 3. Load the advanced environment (hull palette, stencils, and Level 2+ barriers)
+        state.environmentLevel = tr.targetLevel;
+        buildStaticInterior(tr.targetLevel);
+        // 4. Clear transient VFX and initialize the new repair sequence
+        state.particles.length = 0;
+        state.sparkStreaks.length = 0;
+        state.shockwaves.length = 0;
+        state.repairBeams.length = 0;
+        state.floats.length = 0;
+        state.completedSummary = null;
+        state.mode = "playing";
+        loadRepairProtocol(state.ordersCompleted, true);
+        syncButtons();
+      }
+      if (tr.timer >= tr.duration) {
+        state.levelTransition = null;
+      }
+      return;
+    }
+
     // Always run gentle idle breathing animation even on title/pause/gameover
     state.doctor.idlePhase += dt;
 
@@ -1780,20 +1844,28 @@
     c.restore();
   }
 
-  function buildStaticInterior() {
+  function buildStaticInterior(envLevel = state.environmentLevel || 1) {
+    const advanced = envLevel >= 2;
     const off = document.createElement("canvas");
     off.width = WIDTH;
     off.height = HEIGHT;
     const c = off.getContext("2d");
 
     // -----------------------------------------------------------------------
-    // 1. Dark Gunmetal Bulkhead Base (with transparent cutout for space view)
+    // 1. Dark Gunmetal Bulkhead Base (Cobalt-Violet tint in Level 2+ Advanced Sector)
     // -----------------------------------------------------------------------
     const wallGrad = c.createLinearGradient(0, 44, 0, 326);
-    wallGrad.addColorStop(0, "#0b1322");
-    wallGrad.addColorStop(0.28, "#0f1b2e");
-    wallGrad.addColorStop(0.58, "#0c1626");
-    wallGrad.addColorStop(1, "#060c16");
+    if (advanced) {
+      wallGrad.addColorStop(0, "#120c26");
+      wallGrad.addColorStop(0.28, "#191334");
+      wallGrad.addColorStop(0.58, "#12102b");
+      wallGrad.addColorStop(1, "#070917");
+    } else {
+      wallGrad.addColorStop(0, "#0b1322");
+      wallGrad.addColorStop(0.28, "#0f1b2e");
+      wallGrad.addColorStop(0.58, "#0c1626");
+      wallGrad.addColorStop(1, "#060c16");
+    }
     c.fillStyle = wallGrad;
     c.fillRect(0, 44, WIDTH, 282);
 
@@ -2293,16 +2365,24 @@
       c.stroke();
     }
 
-    // Crisp diegetic deck stencils
+    // Crisp diegetic deck stencils (change automatically in Level 2+ Advanced Sector)
     c.font = '700 9px "Cascadia Code", Consolas, monospace';
     c.textAlign = "left";
-    c.fillStyle = "rgba(126, 163, 196, 0.38)";
-    c.fillText("SEC-04 // PRESSURIZED", 56, 440);
+    c.fillStyle = advanced ? "rgba(196, 181, 253, 0.45)" : "rgba(126, 163, 196, 0.38)";
+    c.fillText(advanced ? "SEC-07 // ADVANCED DECK" : "SEC-04 // PRESSURIZED", 56, 440);
     c.textAlign = "right";
-    c.fillText("O2 98.4%  •  18.2°C", WIDTH - 56, 440);
+    c.fillText(advanced ? "HIGH VOLTAGE • 6 SYSTEMS" : "O2 98.4%  •  18.2°C", WIDTH - 56, 440);
     c.textAlign = "center";
-    c.fillStyle = "rgba(125, 211, 252, 0.28)";
-    c.fillText("CORRIDOR A // TRIAGE ZONE", 450, 390);
+    c.fillStyle = advanced ? "rgba(251, 191, 36, 0.36)" : "rgba(125, 211, 252, 0.28)";
+    c.fillText(advanced ? "CORE WING // FULL PROTOCOL" : "CORRIDOR A // TRIAGE ZONE", 450, 390);
+
+    // Subtle amber-gold accent stripe along bulkhead ledge in Advanced Sector
+    if (advanced) {
+      c.fillStyle = "rgba(167, 139, 250, 0.48)";
+      c.fillRect(28, 160, WIDTH - 56, 2);
+      c.fillStyle = "rgba(251, 191, 36, 0.28)";
+      c.fillRect(0, 54, WIDTH, 1.5);
+    }
 
     // Subtle dark corner ambient occlusion vignette around bay interior
     const ao = c.createRadialGradient(450, 290, 260, 450, 290, 560);
@@ -2336,10 +2416,11 @@
     ctx.fillStyle = spaceGrad;
     ctx.fillRect(winX, winY, winW, winH);
 
-    // Deep nebula clouds
+    // Deep nebula clouds (shifts to violet/gold deep-sector nebula in Level 2+)
+    const advSpace = isAdvancedEnvironment();
     const neb1 = ctx.createRadialGradient(210, 92, 10, 210, 92, 185);
-    neb1.addColorStop(0, "rgba(56, 189, 248, 0.22)");
-    neb1.addColorStop(0.5, "rgba(45, 212, 191, 0.08)");
+    neb1.addColorStop(0, advSpace ? "rgba(167, 139, 250, 0.26)" : "rgba(56, 189, 248, 0.22)");
+    neb1.addColorStop(0.5, advSpace ? "rgba(251, 191, 36, 0.09)" : "rgba(45, 212, 191, 0.08)");
     neb1.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = neb1;
     ctx.fillRect(winX, winY, winW, winH);
@@ -4833,7 +4914,7 @@
     const t = state.time;
     const docY = state.doctor.y;
 
-    for (const obs of DECK_OBSTACLES) {
+    for (const obs of getActiveDeckObstacles()) {
       const bottomY = obs.y + obs.h;
       if (layer === "behind" && bottomY > docY) continue;
       if (layer === "front" && bottomY <= docY) continue;
@@ -5123,6 +5204,81 @@
     ctx.restore();
   }
 
+  function drawLevelTransition() {
+    const tr = state.levelTransition;
+    if (!tr) return;
+
+    const u = clamp(tr.timer / tr.duration, 0, 1);
+    // Smooth sine-eased fade in (0..0.5) -> peak darkness at midpoint -> fade out (0.5..1)
+    const veilAlpha = Math.sin(u * Math.PI);
+    const barPct = clamp(u / 0.88, 0, 1);
+
+    ctx.save();
+    ctx.fillStyle = `rgba(4, 6, 16, ${(veilAlpha * 0.96).toFixed(3)})`;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // Subtle horizontal warp streaks across the transition veil
+    ctx.strokeStyle = `rgba(167, 139, 250, ${(veilAlpha * 0.28).toFixed(3)})`;
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) {
+      const sy = 80 + i * 54;
+      const sx = ((tr.timer * 720 + i * 180) % (WIDTH + 240)) - 180;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 140, sy);
+      ctx.stroke();
+    }
+
+    // Centered holographic transition card
+    const cardAlpha = clamp(veilAlpha * 1.35, 0, 1);
+    ctx.globalAlpha = cardAlpha;
+    const cw = 420;
+    const ch = 128;
+    const cx = (WIDTH - cw) / 2;
+    const cy = (HEIGHT - ch) / 2;
+
+    roundRect(cx, cy, cw, ch, 14);
+    ctx.fillStyle = "rgba(12, 16, 36, 0.96)";
+    ctx.fill();
+    ctx.strokeStyle = tr.targetLevel >= 2 ? "#a78bfa" : "#38bdf8";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.textAlign = "center";
+    ctx.font = '700 10.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(
+      tr.targetLevel >= 2 ? "LOADING ADVANCED ENVIRONMENT" : "INITIALIZING DECK",
+      450,
+      cy + 28
+    );
+
+    ctx.font = '800 28px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = "#f0f9ff";
+    ctx.fillText(`LEVEL ${tr.targetLevel}`, 450, cy + 62);
+
+    ctx.font = '600 10.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "#34d399";
+    ctx.fillText(`SCORE PRESERVED: ${state.score}  •  POSITION RESET`, 450, cy + 86);
+
+    // Smooth loading progress bar
+    const bx = cx + 52;
+    const by = cy + 101;
+    const bw = cw - 104;
+    roundRect(bx, by, bw, 7, 3.5);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.fill();
+    const lg = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+    lg.addColorStop(0, "#38bdf8");
+    lg.addColorStop(0.5, "#a78bfa");
+    lg.addColorStop(1, "#34d399");
+    roundRect(bx, by, Math.max(6, bw * barPct), 7, 3.5);
+    ctx.fillStyle = lg;
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -5172,6 +5328,7 @@
     }
 
     drawOverlay();
+    drawLevelTransition();
     ctx.restore();
   }
 
@@ -5217,7 +5374,10 @@
       direction: state.doctor.direction,
       colliding: state.doctor.colliding,
       lastObstacle: state.doctor.lastObstacle,
-      obstacleCount: SOLID_OBSTACLES.length,
+      obstacleCount: getActiveSolidObstacles().length,
+      environmentLevel: state.environmentLevel,
+      environment: isAdvancedEnvironment() ? "advanced" : "standard",
+      transitioning: Boolean(state.levelTransition),
       interactionRange: INTERACTION_RANGE,
       nearbyStation: state.nearbyStation,
       nearbyDistance: state.nearbyDistance,
