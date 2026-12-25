@@ -8,6 +8,7 @@
   const HEIGHT = 540;
   const STORAGE_KEY = "starship_doctor_highscore_v1";
   const MAX_DT = 0.05;
+  const INTERACTION_RANGE = 88;
 
   const FLOOR_BOUNDS = {
     minX: 43,
@@ -428,6 +429,15 @@
     ctx.strokeStyle = hitColor;
     ctx.lineWidth = 2;
     ctx.strokeRect(pRect.x + 0.5, pRect.y + 0.5, pRect.w - 1, pRect.h - 1);
+
+    // Visualize exact INTERACTION_RANGE radius around the player
+    ctx.strokeStyle = state.nearbyStation ? "rgba(52, 211, 153, 0.6)" : "rgba(56, 189, 248, 0.35)";
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.arc(state.doctor.x, state.doctor.y, INTERACTION_RANGE, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.restore();
   }
 
@@ -485,6 +495,9 @@
     flashColor: "#38bdf8",
     hoverTarget: null,
     showColliders: false,
+    interactNoticeCooldown: 0,
+    nearbyStation: null,
+    nearbyDistance: null,
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -807,16 +820,21 @@
     state.doctor.autoTarget = {
       x: st.interactX,
       y: st.interactY,
-      onArrive: autoRepair ? () => repairStation(st) : null,
+      onArrive: autoRepair
+        ? () => {
+            const dist = Math.hypot(state.doctor.x - st.interactX, state.doctor.y - st.interactY);
+            if (dist <= INTERACTION_RANGE) repairStation(st);
+          }
+        : null,
     };
   }
 
-  function findNearestInteractable(maxDist = 96) {
+  function findNearestInteractable(maxDist = INTERACTION_RANGE) {
     let best = null;
     let bestDist = maxDist;
     for (const st of state.pods) {
       const d = Math.hypot(state.doctor.x - st.interactX, state.doctor.y - st.interactY);
-      if (d < bestDist) {
+      if (d <= bestDist) {
         bestDist = d;
         best = { type: "station", item: st, dist: d };
       }
@@ -826,8 +844,16 @@
 
   function performContextInteract() {
     if (state.mode !== "playing") return;
-    const target = findNearestInteractable(104);
-    if (!target) return;
+    const target = findNearestInteractable(INTERACTION_RANGE);
+    if (!target) {
+      // Strictly reject interaction outside INTERACTION_RANGE with clear feedback
+      if (state.interactNoticeCooldown <= 0) {
+        state.interactNoticeCooldown = 0.55;
+        spawnFloat(state.doctor.x, state.doctor.y - 84, "MOVE CLOSER", "#94a3b8", 11);
+        AudioFX.clear();
+      }
+      return;
+    }
     repairStation(target.item);
   }
 
@@ -885,8 +911,8 @@
 
     if (state.mode !== "playing") return;
 
-    if (code === "Space" || code === "KeyE") {
-      performContextInteract();
+    if (code === "KeyE") {
+      if (!e.repeat) performContextInteract();
       return;
     }
 
@@ -1070,6 +1096,9 @@
     }
 
     // Screen shake & flash decay
+    if (state.interactNoticeCooldown > 0) {
+      state.interactNoticeCooldown = Math.max(0, state.interactNoticeCooldown - dt);
+    }
     if (state.shakeTime > 0) {
       state.shakeTime = Math.max(0, state.shakeTime - dt);
       if (state.shakeTime === 0) state.shakeStrength = 0;
@@ -3452,7 +3481,7 @@
     ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "rgba(126, 163, 196, 0.72)";
     ctx.fillText("KEYS 1 - 6", 14, 496);
-    ctx.fillText("E / SPACE", 14, 509);
+    ctx.fillText("PRESS E", 14, 509);
     ctx.fillText("OR CLICK", 14, 522);
 
     // 3 bespoke Lower Repair Stations: Life Support, Navigation, Communications
@@ -3581,6 +3610,81 @@
       ctx.fillStyle = st.faulted ? st.color : "#7ea3c4";
       ctx.fillText(st.shortCode, sx + 6, sy + 2.5);
     });
+  }
+
+  function drawInteractionPrompt(nearest) {
+    if (state.mode !== "playing" || !nearest) return;
+
+    const st = nearest.item;
+    const critical = st.faulted && st.hp < 0.3;
+    const accent = critical ? "#fb7185" : st.color;
+    const actionLabel = st.faulted ? `REPAIR ${st.label}` : `INSPECT ${st.label}`;
+
+    // Soft dashed targeting link from doctor to the targeted station's floor node
+    ctx.save();
+    ctx.strokeStyle = accent;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(state.doctor.x, state.doctor.y - 18);
+    ctx.lineTo(st.interactX, st.interactY + 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+
+    // Floating glassmorphic interaction prompt pill right above the astronaut
+    ctx.save();
+    ctx.font = '700 10.5px "Cascadia Code", Consolas, monospace';
+    const textW = ctx.measureText(actionLabel).width;
+    const keyW = 20;
+    const gap = 8;
+    const padX = 9;
+    const pillW = padX + keyW + gap + textW + padX;
+    const pillH = 26;
+    const bob = Math.sin(state.time * 5.2) * 2;
+    const px = clamp(state.doctor.x, pillW / 2 + 10, WIDTH - pillW / 2 - 10);
+    const py = clamp(state.doctor.y - 98 + bob, 62, HEIGHT - 96);
+    const left = px - pillW / 2;
+    const top = py - pillH / 2;
+
+    // Subtle drop shadow + dark translucent pill body
+    ctx.shadowColor = critical ? "rgba(251, 113, 133, 0.45)" : st.glow;
+    ctx.shadowBlur = 12;
+    roundRect(left, top, pillW, pillH, 13);
+    ctx.fillStyle = "rgba(5, 11, 22, 0.94)";
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = critical ? 2 : 1.5;
+    ctx.stroke();
+
+    // Tiny caret pointing down toward the astronaut
+    const caretX = clamp(state.doctor.x, left + 14, left + pillW - 14);
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.moveTo(caretX - 4.5, top + pillH);
+    ctx.lineTo(caretX + 4.5, top + pillH);
+    ctx.lineTo(caretX, top + pillH + 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Keycap [E] badge
+    roundRect(left + padX, top + 4, keyW, 18, 4.5);
+    ctx.fillStyle = accent;
+    ctx.fill();
+    ctx.font = '800 11px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#040812";
+    ctx.fillText("E", left + padX + keyW / 2, py + 0.5);
+
+    // Prompt message text
+    ctx.font = '700 10.5px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f0f9ff";
+    ctx.fillText(actionLabel, left + padX + keyW + gap, py + 0.5);
+    ctx.restore();
   }
 
   function drawRepairBeams() {
@@ -3863,7 +3967,9 @@
 
     drawBackground();
 
-    const nearest = state.mode === "playing" ? findNearestInteractable(104) : null;
+    const nearest = state.mode === "playing" ? findNearestInteractable(INTERACTION_RANGE) : null;
+    state.nearbyStation = nearest ? nearest.item.id : null;
+    state.nearbyDistance = nearest ? Math.round(nearest.dist) : null;
 
     for (const st of state.pods) {
       if (st.row !== "upper") continue;
@@ -3874,6 +3980,7 @@
     drawDoctor();
     drawSupplyDeck(nearest);
     drawRepairBeams();
+    drawInteractionPrompt(nearest);
     drawDebugColliders();
     drawParticlesAndFloats();
     drawTopHUD();
@@ -3938,6 +4045,9 @@
       colliding: state.doctor.colliding,
       lastObstacle: state.doctor.lastObstacle,
       obstacleCount: SOLID_OBSTACLES.length,
+      interactionRange: INTERACTION_RANGE,
+      nearbyStation: state.nearbyStation,
+      nearbyDistance: state.nearbyDistance,
     }),
   };
 
