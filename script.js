@@ -11,8 +11,10 @@
   const INTERACTION_RANGE = 88;
   const WRONG_REPAIR_PENALTY = 5; // Exact 5-second penalty for incorrect repair attempts
 
-  // Predefined 6-step repair protocols cycled as the player completes each order
+  // Level 1 teaches a clear two-step repair sequence (Power left -> Oxygen right).
+  // Levels 2+ escalate to full 6-system engineering protocols.
   const REPAIR_SEQUENCES = [
+    ["power", "oxygen"],
     ["power", "reactor", "oxygen", "lifesupport", "navigation", "comms"],
     ["reactor", "power", "lifesupport", "oxygen", "comms", "navigation"],
     ["oxygen", "lifesupport", "power", "reactor", "navigation", "comms"],
@@ -635,7 +637,7 @@
     state.repairOrder = [...seq];
     state.repairOrderIndex = 0;
     state.lastRejectedStation = null;
-    state.missionTimer = clamp(90 - protocolIdx * 8, 60, 90);
+    state.missionTimer = protocolIdx === 0 ? 60 : clamp(90 - (protocolIdx - 1) * 8, 60, 90);
 
     state.pods.forEach((st) => {
       st.faulted = false;
@@ -650,13 +652,23 @@
 
     const first = getNextRequiredStation();
     if (announce && first) {
-      pushAlert(
-        "mission",
-        `MISSION UPDATE  •  PROTOCOL ${protocolIdx + 1}`,
-        `Restore 6 systems in order — start with ${first.label} (${state.missionTimer.toFixed(0)}s).`,
-        3.5,
-        true
-      );
+      if (protocolIdx === 0) {
+        pushAlert(
+          "mission",
+          "LEVEL 1  •  TWO-STEP REPAIR",
+          "Step 1: Repair POWER (Left). Step 2: Repair OXYGEN (Right).",
+          4.4,
+          true
+        );
+      } else {
+        pushAlert(
+          "mission",
+          `LEVEL ${protocolIdx + 1}  •  PROTOCOL ${protocolIdx + 1}`,
+          `Restore ${seq.length} systems in order — start with ${first.label} (${state.missionTimer.toFixed(0)}s).`,
+          3.6,
+          true
+        );
+      }
     }
     if (first) activateRequiredStation(first);
   }
@@ -933,6 +945,7 @@
     state.repairOrderIndex += 1;
 
     if (state.repairOrderIndex >= state.repairOrder.length) {
+      const finishedLevel = state.ordersCompleted + 1;
       state.ordersCompleted += 1;
       state.score += 300;
       state.shift = 1 + state.ordersCompleted;
@@ -940,26 +953,32 @@
         s.activationAnim = 1;
         spawnShockwave(s.x, s.y, s.color, 110);
       });
-      spawnFloat(450, 194, "PROTOCOL COMPLETE! +300", "#fbbf24", 18);
+      spawnFloat(450, 194, `LEVEL ${finishedLevel} COMPLETE! +300`, "#fbbf24", 18);
       AudioFX.start();
       loadRepairProtocol(state.ordersCompleted, false);
       const firstNext = getNextRequiredStation();
       pushAlert(
         "mission",
-        "MISSION COMPLETE  •  +300 BONUS",
-        `Protocol ${state.ordersCompleted} secured! Starting Protocol ${state.ordersCompleted + 1}: ${firstNext ? firstNext.label : "READY"}.`,
-        3.6,
+        `LEVEL ${finishedLevel} COMPLETE  •  +300 BONUS`,
+        finishedLevel === 1
+          ? `Power & Oxygen online! Level 2: Full ${state.repairOrder.length}-system sequence (${firstNext ? firstNext.label : "READY"}).`
+          : `Protocol secured! Starting Level ${state.ordersCompleted + 1}: ${firstNext ? firstNext.label : "READY"}.`,
+        3.8,
         true
       );
     } else {
       const nextSt = getNextRequiredStation();
+      const total = state.repairOrder.length;
       AudioFX.heal(state.combo);
       activateRequiredStation(nextSt);
+      const isLvl1Step2 = state.ordersCompleted === 0 && nextSt && nextSt.id === "oxygen";
       pushAlert(
         "success",
-        `REPAIR CONFIRMED  •  +${earned} PTS`,
-        `${st.label} is ONLINE! Next required: ${nextSt ? `${nextSt.label} (${state.repairOrderIndex + 1}/6)` : "COMPLETE"}.`,
-        2.6,
+        isLvl1Step2 ? `STEP 1/2 COMPLETE  •  +${earned} PTS` : `REPAIR CONFIRMED  •  +${earned} PTS`,
+        isLvl1Step2
+          ? "POWER is ONLINE! Now cross right to repair OXYGEN (2/2)."
+          : `${st.label} is ONLINE! Next required: ${nextSt ? `${nextSt.label} (${state.repairOrderIndex + 1}/${total})` : "COMPLETE"}.`,
+        3.0,
         false
       );
     }
@@ -3093,11 +3112,14 @@
     }
 
     // Station footer readout & integrity bar
+    const totalSteps = state.repairOrder.length;
     const footerLabel = isNext
       ? (critical ? "CRITICAL" : "NEXT REQ")
       : isOnline
         ? "ONLINE ✓"
-        : `STEP ${stepPos + 1}`;
+        : stepPos === -1
+          ? "STANDBY"
+          : `STEP ${stepPos + 1}`;
     ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "left";
     ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isOnline ? "#34d399" : "#7ea3c4";
@@ -3137,7 +3159,22 @@
       ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "left";
       ctx.fillStyle = critical ? "#fda4af" : st.color;
-      ctx.fillText(`NEXT ${stepPos + 1}/6 [E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
+      ctx.fillText(`NEXT ${stepPos + 1}/${totalSteps} [E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
+    } else if (state.ordersCompleted === 0 && st.id === "oxygen" && !isCompleted && !isNext) {
+      // Clear Level 1 onboarding badge showing Oxygen is Step 2 (wait until Power is done)
+      const badgeY = y - 24 + Math.sin(state.time * 2.5) * 1.5;
+      const badgeW = 132;
+      const badgeH = 26;
+      roundRect(st.x - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 13);
+      ctx.fillStyle = "rgba(6, 12, 24, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.48)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#7dd3fc";
+      ctx.fillText("2ND: OXYGEN (WAIT)", st.x, badgeY + 3.5);
     }
 
     // Brief flash overlay on repair / fault trigger
@@ -3942,7 +3979,13 @@
       ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isOnline ? "#34d399" : "#7ea3c4";
       ctx.fillText(
-        isNext ? (critical ? "CRITICAL NEXT" : "NEXT REQUIRED") : isOnline ? "ONLINE ✓" : `STEP ${stepPos + 1} / 6`,
+        isNext
+          ? (critical ? "CRITICAL NEXT" : "NEXT REQUIRED")
+          : isOnline
+            ? "ONLINE ✓"
+            : stepPos === -1
+              ? "STANDBY"
+              : `STEP ${stepPos + 1} / ${state.repairOrder.length}`,
         x + 68,
         y + 38
       );
@@ -3978,7 +4021,7 @@
         ctx.stroke();
         ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
         ctx.fillStyle = critical ? "#fda4af" : st.color;
-        ctx.fillText(`NEXT ${stepPos + 1}/6 [E]`, st.x, ay + 3);
+        ctx.fillText(`NEXT ${stepPos + 1}/${state.repairOrder.length} [E]`, st.x, ay + 3);
       }
 
       if (st.flash > 0) {
@@ -4023,7 +4066,7 @@
     const critical = st.faulted && st.hp < 0.3;
     const accent = !isCorrect ? "#fb7185" : critical ? "#fb7185" : st.color;
     const actionLabel = isCorrect
-      ? `REPAIR ${st.label} (${state.repairOrderIndex + 1}/6)`
+      ? `REPAIR ${st.label} (${state.repairOrderIndex + 1}/${state.repairOrder.length})`
       : `LOCKED • NEXT: ${required ? required.label : "NONE"}`;
 
     // Soft dashed targeting link from doctor to the targeted station's floor node
@@ -4276,19 +4319,23 @@
           : "#38bdf8";
     ctx.fillText(`${state.missionTimer.toFixed(1)}s`, 160, 30);
 
-    // Center 6-step Repair Order Sequence Bar + Next Required System readout
+    // Dynamic Repair Order Sequence Bar (2 wide steps on Level 1, 6 compact steps on Levels 2+)
     const required = getNextRequiredStation();
-    const seqStartX = 272;
-    const chipW = 42;
-    const chipGap = 8;
+    const total = state.repairOrder.length;
+    const isTwoStep = total === 2;
+    const chipW = isTwoStep ? 96 : 42;
+    const chipGap = isTwoStep ? 24 : 8;
+    const barTotalW = total * chipW + (total - 1) * chipGap;
+    const seqStartX = Math.round(418 - barTotalW / 2);
+
     ctx.textAlign = "center";
     ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = required ? required.color : "#34d399";
     ctx.fillText(
       required
-        ? `REPAIR ORDER  •  NEXT: ${required.label} (${state.repairOrderIndex + 1}/6)`
+        ? `LVL ${state.ordersCompleted + 1}  •  NEXT: ${required.label} (${state.repairOrderIndex + 1}/${total})`
         : "REPAIR ORDER COMPLETE",
-      seqStartX + (6 * chipW + 5 * chipGap) / 2,
+      seqStartX + barTotalW / 2,
       11
     );
 
@@ -4313,22 +4360,29 @@
 
       ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = done ? "#6ee7b7" : active ? s.color : "rgba(148, 163, 184, 0.65)";
-      ctx.fillText(done ? `✓${s.shortCode}` : s.shortCode, cx + chipW / 2, cy + 9.5);
+      const chipText = isTwoStep
+        ? done
+          ? `✓ ${s.label}`
+          : `${idx + 1}. ${s.label}`
+        : done
+          ? `✓${s.shortCode}`
+          : s.shortCode;
+      ctx.fillText(chipText, cx + chipW / 2, cy + 9.5);
 
-      if (idx < state.repairOrder.length - 1) {
+      if (idx < total - 1) {
         ctx.fillStyle = done ? "#34d399" : "rgba(126, 163, 196, 0.45)";
         ctx.fillText("›", cx + chipW + chipGap / 2, cy + 9.5);
       }
     });
 
-    // Step progress counter (replaces generic FAULTS count)
+    // Step progress counter
     ctx.textAlign = "left";
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("ORDER STEP", 590, 14);
+    ctx.fillText(`LVL ${state.ordersCompleted + 1}`, 590, 14);
     ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = required ? required.color : "#34d399";
-    ctx.fillText(`${Math.min(state.repairOrderIndex + 1, 6)} / 6`, 590, 30);
+    ctx.fillText(`${Math.min(state.repairOrderIndex + 1, total)} / ${total}`, 590, 30);
 
     // Ship Integrity / Lives (3 glowing shields)
     ctx.textAlign = "right";
@@ -4536,7 +4590,7 @@
 
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#b4cfe8";
-      ctx.fillText("Repair all 6 ship systems strictly in sequence before failure.", 450, cardY + 184);
+      ctx.fillText("Level 1: Repair Power (left) first, then Oxygen (right).", 450, cardY + 184);
 
       drawHoloButton(state.buttons.start, "START SHIFT", state.hoverTarget === "btn-start", "#2dd4bf");
 
@@ -4594,6 +4648,67 @@
     }
   }
 
+  function drawLevel1Guidance() {
+    if (state.mode !== "playing" || state.ordersCompleted !== 0) return;
+    const step = state.repairOrderIndex;
+    const power = getStation("power");
+    const oxygen = getStation("oxygen");
+    if (!power || !oxygen) return;
+
+    const t = state.time;
+    ctx.save();
+
+    if (step === 0) {
+      // Animated amber chevron trail guiding left from center deck to POWER (Step 1)
+      const startX = 420;
+      const endX = 242;
+      const y = 386;
+      for (let i = 0; i < 4; i++) {
+        const phase = (t * 2.2 + i * 0.25) % 1;
+        const cx = startX + (endX - startX) * phase;
+        const a = Math.sin(phase * Math.PI) * 0.8;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${a.toFixed(3)})`;
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx + 8, y - 9);
+        ctx.lineTo(cx - 5, y);
+        ctx.lineTo(cx + 8, y + 9);
+        ctx.stroke();
+      }
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(253, 224, 71, 0.88)";
+      ctx.fillText("◀  STEP 1: POWER FIRST", 332, 368);
+    } else if (step === 1) {
+      // Animated cyan chevron trail spanning across the deck from POWER (done) -> OXYGEN (Step 2)
+      const startX = 248;
+      const endX = 656;
+      const y = 386;
+      for (let i = 0; i < 6; i++) {
+        const phase = (t * 2.0 + i * 0.17) % 1;
+        const cx = startX + (endX - startX) * phase;
+        const a = Math.sin(phase * Math.PI) * 0.85;
+        ctx.strokeStyle = `rgba(56, 189, 248, ${a.toFixed(3)})`;
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(cx - 8, y - 9);
+        ctx.lineTo(cx + 5, y);
+        ctx.lineTo(cx - 8, y + 9);
+        ctx.stroke();
+      }
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.fillStyle = "rgba(125, 211, 252, 0.9)";
+      ctx.fillText("STEP 2: NOW REPAIR OXYGEN  ▶", 450, 368);
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     ctx.save();
 
@@ -4614,6 +4729,7 @@
       drawPod(st, isNear);
     }
 
+    drawLevel1Guidance();
     drawDoctor();
     drawSupplyDeck(nearest);
     drawRepairBeams();
@@ -4692,6 +4808,7 @@
       repairOrderIndex: state.repairOrderIndex,
       nextRequiredStation: getNextRequiredStation()?.id || null,
       ordersCompleted: state.ordersCompleted,
+      level: state.ordersCompleted + 1,
       wrongRepairs: state.wrongRepairs,
       penaltySeconds: WRONG_REPAIR_PENALTY,
       penaltyTimeTotal: state.penaltyTimeTotal,
