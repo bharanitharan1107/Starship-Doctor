@@ -769,9 +769,14 @@
     hazards: [],
     hazardHits: 0,
     buttons: {
-      start: { x: 350, y: 342, w: 200, h: 46 },
-      resume: { x: 350, y: 266, w: 200, h: 44 },
-      restart: { x: 350, y: 324, w: 200, h: 44 },
+      start: { x: 325, y: 266, w: 250, h: 46 },
+      instructions: { x: 325, y: 322, w: 250, h: 40 },
+      soundMenu: { x: 325, y: 372, w: 250, h: 38 },
+      backMenu: { x: 342, y: 404, w: 216, h: 42 },
+      resume: { x: 325, y: 228, w: 250, h: 44 },
+      restart: { x: 325, y: 282, w: 250, h: 38 },
+      soundPause: { x: 325, y: 330, w: 250, h: 38 },
+      mainMenu: { x: 325, y: 378, w: 250, h: 38 },
       playAgain: { x: 342, y: 374, w: 216, h: 46 },
       continueBtn: { x: 342, y: 374, w: 216, h: 46 },
     },
@@ -1291,6 +1296,19 @@
     syncButtons();
   }
 
+  function goToMainMenu() {
+    state.mode = "title";
+    state.keys.clear();
+    state.activeRepair = null;
+    state.doctor.autoTarget = null;
+    state.alertBanner = null;
+    state.environmentLevel = 1;
+    buildStaticInterior(1);
+    buildLevelHazards(1);
+    seedTitlePreview();
+    syncButtons();
+  }
+
   function togglePause() {
     if (state.mode === "playing") {
       state.mode = "paused";
@@ -1593,12 +1611,21 @@
     }
 
     if (code === "KeyP" || code === "Escape") {
+      if (state.mode === "instructions" && code === "Escape") {
+        state.mode = "title";
+        return;
+      }
       togglePause();
       return;
     }
 
     if (state.mode === "title" && (code === "Enter" || code === "Space")) {
       startNewGame();
+      return;
+    }
+
+    if (state.mode === "instructions" && (code === "Enter" || code === "Space")) {
+      state.mode = "title";
       return;
     }
 
@@ -1668,6 +1695,19 @@
     if (state.mode === "title") {
       if (pointInRect(pt.x, pt.y, state.buttons.start)) {
         startNewGame();
+      } else if (pointInRect(pt.x, pt.y, state.buttons.instructions)) {
+        state.mode = "instructions";
+        AudioFX.pickup();
+      } else if (pointInRect(pt.x, pt.y, state.buttons.soundMenu)) {
+        toggleMute();
+      }
+      return;
+    }
+
+    if (state.mode === "instructions") {
+      if (pointInRect(pt.x, pt.y, state.buttons.backMenu)) {
+        state.mode = "title";
+        AudioFX.clear();
       }
       return;
     }
@@ -1677,6 +1717,10 @@
         togglePause();
       } else if (pointInRect(pt.x, pt.y, state.buttons.restart)) {
         startNewGame();
+      } else if (pointInRect(pt.x, pt.y, state.buttons.soundPause)) {
+        toggleMute();
+      } else if (pointInRect(pt.x, pt.y, state.buttons.mainMenu)) {
+        goToMainMenu();
       }
       return;
     }
@@ -1720,11 +1764,19 @@
 
   function computeHoverTarget(px, py) {
     if (state.mode === "title") {
-      return pointInRect(px, py, state.buttons.start) ? "btn-start" : null;
+      if (pointInRect(px, py, state.buttons.start)) return "btn-start";
+      if (pointInRect(px, py, state.buttons.instructions)) return "btn-instructions";
+      if (pointInRect(px, py, state.buttons.soundMenu)) return "btn-sound";
+      return null;
+    }
+    if (state.mode === "instructions") {
+      return pointInRect(px, py, state.buttons.backMenu) ? "btn-back" : null;
     }
     if (state.mode === "paused") {
       if (pointInRect(px, py, state.buttons.resume)) return "btn-resume";
       if (pointInRect(px, py, state.buttons.restart)) return "btn-restart";
+      if (pointInRect(px, py, state.buttons.soundPause)) return "btn-sound-pause";
+      if (pointInRect(px, py, state.buttons.mainMenu)) return "btn-menu";
       return null;
     }
     if (state.mode === "levelcomplete") {
@@ -5425,8 +5477,15 @@
     ctx.fillStyle = "rgba(3, 9, 20, 0.62)";
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
 
-    const cardW = 470;
-    const cardH = state.mode === "gameover" || state.mode === "levelcomplete" ? 314 : 284;
+    const cardW = state.mode === "instructions" ? 540 : 470;
+    const cardH =
+      state.mode === "instructions"
+        ? 364
+        : state.mode === "title" || state.mode === "paused"
+          ? 336
+          : state.mode === "gameover" || state.mode === "levelcomplete"
+            ? 314
+            : 284;
     const cardX = (WIDTH - cardW) / 2;
     const cardY = (HEIGHT - cardH) / 2 + 12;
 
@@ -5441,6 +5500,24 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
+    // Futuristic corner bracket accents on menu card
+    const bLen = 18;
+    ctx.strokeStyle = state.mode === "gameover" ? "#fb7185" : state.mode === "levelcomplete" ? "#34d399" : "#38bdf8";
+    ctx.lineWidth = 2.5;
+    for (const [cx, cy, sx, sy] of [
+      [cardX, cardY, 1, 1],
+      [cardX + cardW, cardY, -1, 1],
+      [cardX, cardY + cardH, 1, -1],
+      [cardX + cardW, cardY + cardH, -1, -1],
+    ]) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + sy * bLen);
+      ctx.lineTo(cx, cy + sy * 6);
+      ctx.moveTo(cx + sx * 6, cy);
+      ctx.lineTo(cx + sx * bLen, cy);
+      ctx.stroke();
+    }
+
     // Top accent bar
     roundRect(cardX + 32, cardY + 14, cardW - 64, 3, 2);
     ctx.fillStyle = state.mode === "gameover" ? "#fb7185" : state.mode === "levelcomplete" ? "#34d399" : "#2dd4bf";
@@ -5450,44 +5527,108 @@
     ctx.textAlign = "center";
 
     if (state.mode === "title") {
-      // Emblem cross icon
+      // Glowing medical emblem cross icon
       ctx.beginPath();
-      ctx.arc(450, cardY + 62, 24, 0, Math.PI * 2);
+      ctx.arc(450, 166, 22, 0, Math.PI * 2);
       ctx.fillStyle = "rgba(45, 212, 191, 0.14)";
       ctx.fill();
       ctx.strokeStyle = "#2dd4bf";
       ctx.lineWidth = 2;
       ctx.stroke();
-      drawTreatmentSymbol("cross", 450, cardY + 62, 22, "#2dd4bf");
+      drawTreatmentSymbol("cross", 450, 166, 20, "#2dd4bf");
 
       ctx.font = '800 34px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#f0f9ff";
-      ctx.fillText("STARSHIP DOCTOR", 450, cardY + 124);
+      ctx.fillText("STARSHIP DOCTOR", 450, 218);
 
-      ctx.font = '600 12px "Cascadia Code", Consolas, monospace';
+      ctx.font = '600 11.5px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#7dd3fc";
-      ctx.fillText("USV AURORA  •  EMERGENCY MED-BAY 04", 450, cardY + 148);
+      ctx.fillText("USV AURORA  •  EMERGENCY REPAIR SYSTEM", 450, 242);
 
-      ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = "#b4cfe8";
-      ctx.fillText("Level 1: Repair Power (left) first, then Oxygen (right).", 450, cardY + 184);
-
-      drawHoloButton(state.buttons.start, "START SHIFT", state.hoverTarget === "btn-start", "#2dd4bf");
+      // Start Menu Buttons: Play, Instructions, Sound
+      drawHoloButton(state.buttons.start, "PLAY", state.hoverTarget === "btn-start", "#34d399");
+      drawHoloButton(state.buttons.instructions, "INSTRUCTIONS", state.hoverTarget === "btn-instructions", "#38bdf8");
+      drawHoloButton(
+        state.buttons.soundMenu,
+        AudioFX.muted ? "SOUND: OFF" : "SOUND: ON",
+        state.hoverTarget === "btn-sound",
+        AudioFX.muted ? "#fb7185" : "#2dd4bf"
+      );
 
       ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "rgba(126, 163, 196, 0.85)";
-      ctx.fillText(`HIGH SCORE: ${state.highScore}`, 450, cardY + 266);
+      ctx.fillText(`HIGH SCORE: ${state.highScore}`, 450, 432);
+    } else if (state.mode === "instructions") {
+      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillText("MISSION BRIEFING & CONTROLS", 450, 132);
+
+      ctx.font = '800 28px "Segoe UI", system-ui, sans-serif';
+      ctx.fillStyle = "#f0f9ff";
+      ctx.fillText("INSTRUCTIONS", 450, 160);
+
+      const rows = [
+        { key: "WASD / ARROWS", text: "Move astronaut (or click floor / press 1–6)", color: "#38bdf8" },
+        { key: "E KEY", text: "Repair station when inside glowing ring", color: "#34d399" },
+        { key: "REPAIR ORDER", text: "Follow 1ST → 2ND HUD order (-5s if wrong)", color: "#fbbf24" },
+        { key: "HAZARDS & HP", text: "Dodge moving arcs, orbs & zones (3 HP)", color: "#fb7185" },
+        { key: "LEVELS", text: "L1: Power → Oxygen  •  L2: RXR → LIF → NAV → COM", color: "#a78bfa" },
+      ];
+      rows.forEach((row, i) => {
+        const ry = 186 + i * 40;
+        roundRect(212, ry, 476, 33, 7);
+        ctx.fillStyle = "rgba(12, 28, 52, 0.82)";
+        ctx.fill();
+        ctx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        roundRect(220, ry + 6, 114, 21, 5);
+        ctx.fillStyle = "rgba(4, 10, 22, 0.9)";
+        ctx.fill();
+        ctx.strokeStyle = row.color;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+        ctx.textAlign = "center";
+        ctx.fillStyle = row.color;
+        ctx.fillText(row.key, 277, ry + 19.5);
+
+        ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = "left";
+        ctx.fillStyle = "#e2f1ff";
+        ctx.fillText(row.text, 346, ry + 20.5);
+      });
+
+      ctx.textAlign = "center";
+      drawHoloButton(state.buttons.backMenu, "BACK TO MENU", state.hoverTarget === "btn-back", "#38bdf8");
     } else if (state.mode === "paused") {
+      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = "#fbbf24";
+      ctx.fillText("SYSTEM ON STANDBY", 450, 140);
+
       ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#f0f9ff";
-      ctx.fillText("SHIFT PAUSED", 450, cardY + 78);
+      ctx.fillText("MISSION PAUSED", 450, 168);
 
-      ctx.font = '600 12px "Cascadia Code", Consolas, monospace';
+      ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#7dd3fc";
-      ctx.fillText(`SCORE ${state.score}  •  SAVED ${state.saved}  •  SHIFT ${state.shift}`, 450, cardY + 108);
+      ctx.fillText(
+        `LVL ${state.ordersCompleted + 1}  •  SCORE ${state.score}  •  HP ${state.lives}/${state.maxLives}  •  ${state.missionTimer.toFixed(1)}s`,
+        450,
+        200
+      );
 
-      drawHoloButton(state.buttons.resume, "RESUME", state.hoverTarget === "btn-resume", "#2dd4bf");
+      drawHoloButton(state.buttons.resume, "RESUME", state.hoverTarget === "btn-resume", "#34d399");
       drawHoloButton(state.buttons.restart, "RESTART SHIFT", state.hoverTarget === "btn-restart", "#38bdf8");
+      drawHoloButton(
+        state.buttons.soundPause,
+        AudioFX.muted ? "SOUND: OFF" : "SOUND: ON",
+        state.hoverTarget === "btn-sound-pause",
+        AudioFX.muted ? "#fb7185" : "#2dd4bf"
+      );
+      drawHoloButton(state.buttons.mainMenu, "MAIN MENU", state.hoverTarget === "btn-menu", "#94a3b8");
     } else if (state.mode === "levelcomplete" && state.completedSummary) {
       const sum = state.completedSummary;
 
