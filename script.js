@@ -38,10 +38,12 @@
     { id: "equip-right", kind: "obstacle", type: "equipment", label: "TOOL-R2", x: 806, y: 340, w: 42, h: 26 },
   ];
 
-  // Additional solid deck barriers loaded in Level 2+ (Advanced Environment)
+  // Additional solid deck barriers & emergency machinery loaded in Level 2+ (Advanced Environment)
   const ADVANCED_OBSTACLES = [
-    { id: "barrier-adv-west", kind: "obstacle", type: "barrier", label: "ADV-W", x: 118, y: 398, w: 46, h: 18 },
-    { id: "barrier-adv-east", kind: "obstacle", type: "barrier", label: "ADV-E", x: 736, y: 398, w: 46, h: 18 },
+    { id: "barrier-adv-west", kind: "obstacle", type: "barrier", label: "ADV-W", x: 118, y: 398, w: 48, h: 18 },
+    { id: "barrier-adv-east", kind: "obstacle", type: "barrier", label: "ADV-E", x: 734, y: 398, w: 48, h: 18 },
+    { id: "energy-core-south", kind: "machinery", type: "energy", label: "COIL-S", x: 378, y: 404, w: 38, h: 24 },
+    { id: "damaged-vent-east", kind: "obstacle", type: "damaged", label: "VENT-07", x: 484, y: 404, w: 38, h: 24 },
   ];
 
   // Solid rectangle colliders (AABB) matching rendered walls, pods, machinery, and floor obstacles
@@ -2376,12 +2378,68 @@
     c.fillStyle = advanced ? "rgba(251, 191, 36, 0.36)" : "rgba(125, 211, 252, 0.28)";
     c.fillText(advanced ? "CORE WING // FULL PROTOCOL" : "CORRIDOR A // TRIAGE ZONE", 450, 390);
 
-    // Subtle amber-gold accent stripe along bulkhead ledge in Advanced Sector
+    // Subtle amber-gold accent stripe, scorch wear, cracks & red warning rails in Advanced Sector
     if (advanced) {
-      c.fillStyle = "rgba(167, 139, 250, 0.48)";
+      c.fillStyle = "rgba(167, 139, 250, 0.52)";
       c.fillRect(28, 160, WIDTH - 56, 2);
-      c.fillStyle = "rgba(251, 191, 36, 0.28)";
-      c.fillRect(0, 54, WIDTH, 1.5);
+      c.fillStyle = "rgba(244, 63, 94, 0.52)";
+      c.fillRect(0, 54, WIDTH, 2);
+
+      // Scorch blast marks & damaged casing smudges beside left/right machinery bays
+      for (const sm of [
+        { x: 90, y: 294, r: 34 },
+        { x: 810, y: 240, r: 36 },
+        { x: 504, y: 422, r: 32 },
+        { x: 396, y: 346, r: 24 },
+      ]) {
+        const sc = c.createRadialGradient(sm.x, sm.y, 4, sm.x, sm.y, sm.r);
+        sc.addColorStop(0, "rgba(0, 0, 0, 0.62)");
+        sc.addColorStop(0.55, "rgba(24, 8, 12, 0.34)");
+        sc.addColorStop(1, "rgba(0, 0, 0, 0)");
+        c.fillStyle = sc;
+        c.beginPath();
+        c.arc(sm.x, sm.y, sm.r, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // Cracked metallic deck floor fracture lines
+      c.strokeStyle = "rgba(2, 6, 14, 0.88)";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(476, 408);
+      c.lineTo(498, 422);
+      c.lineTo(522, 416);
+      c.lineTo(542, 434);
+      c.moveTo(148, 342);
+      c.lineTo(164, 354);
+      c.lineTo(156, 370);
+      c.moveTo(740, 344);
+      c.lineTo(762, 358);
+      c.lineTo(754, 372);
+      c.stroke();
+
+      // Snapped dangling coolant cable drooping from ceiling corner
+      c.strokeStyle = "#080e1a";
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(222, 54);
+      c.quadraticCurveTo(234, 82, 224, 108);
+      c.moveTo(682, 54);
+      c.quadraticCurveTo(670, 76, 678, 98);
+      c.stroke();
+      c.strokeStyle = "#fb7185";
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(224, 104);
+      c.lineTo(221, 112);
+      c.moveTo(678, 94);
+      c.lineTo(681, 102);
+      c.stroke();
+
+      // Recessed red warning floor edge strips
+      c.fillStyle = "rgba(244, 63, 94, 0.38)";
+      c.fillRect(0, 330, WIDTH, 2);
+      c.fillRect(0, 444, WIDTH, 2);
     }
 
     // Subtle dark corner ambient occlusion vignette around bay interior
@@ -2819,8 +2877,98 @@
     ctx.restore();
   }
 
+  function drawAdvancedEmergencyFX() {
+    if (!isAdvancedEnvironment()) return;
+    const t = state.time;
+
+    // 1. Glowing high-voltage energy bus-bar racing across upper bulkhead ledge
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const surgeX = ((t * 210 + i * 240) % (WIDTH - 56)) + 28;
+      const sGrad = ctx.createLinearGradient(surgeX - 42, 0, surgeX + 42, 0);
+      sGrad.addColorStop(0, "rgba(167, 139, 250, 0)");
+      sGrad.addColorStop(0.5, i % 2 === 0 ? "rgba(56, 189, 248, 0.85)" : "rgba(251, 191, 36, 0.85)");
+      sGrad.addColorStop(1, "rgba(167, 139, 250, 0)");
+      ctx.fillStyle = sGrad;
+      ctx.fillRect(Math.max(28, surgeX - 42), 159, 84, 3.5);
+    }
+
+    // 2. Vertical glowing plasma energy panels tucked cleanly on the side wall edges
+    for (const px of [12, WIDTH - 20]) {
+      for (let i = 0; i < 5; i++) {
+        const py = 198 + i * 20;
+        const glowOn = Math.sin(t * 5.2 + i * 1.1 + px) > -0.35;
+        ctx.fillStyle = glowOn
+          ? (i % 2 === 0 ? "#a78bfa" : "#38bdf8")
+          : "#1e1b3a";
+        ctx.shadowColor = glowOn ? (i % 2 === 0 ? "#a78bfa" : "#38bdf8") : "transparent";
+        ctx.shadowBlur = glowOn ? 8 : 0;
+        roundRect(px, py, 8, 12, 2);
+        ctx.fill();
+      }
+    }
+    ctx.shadowBlur = 0;
+
+    // 3. Pulsing red warning dome beacons along the upper bulkhead
+    const redPulse = 0.5 + 0.5 * Math.sin(t * 8.4);
+    for (const rx of [280, 620]) {
+      const rGlow = ctx.createRadialGradient(rx, 157, 1, rx, 157, 36);
+      rGlow.addColorStop(0, `rgba(244, 63, 94, ${(0.35 + redPulse * 0.45).toFixed(3)})`);
+      rGlow.addColorStop(1, "rgba(244, 63, 94, 0)");
+      ctx.fillStyle = rGlow;
+      ctx.beginPath();
+      ctx.arc(rx, 157, 36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = redPulse > 0.35 ? "#fb7185" : "#7f1d1d";
+      ctx.beginPath();
+      ctx.arc(rx, 157, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Sputtering electrical sparks from the snapped dangling ceiling cables
+    if (Math.sin(t * 17) > 0.72) {
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(222, 110);
+      ctx.lineTo(228 + Math.sin(t * 50) * 6, 120);
+      ctx.lineTo(218, 126);
+      ctx.stroke();
+    }
+    if (Math.cos(t * 13) > 0.76) {
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(680, 100);
+      ctx.lineTo(686 + Math.cos(t * 44) * 5, 110);
+      ctx.lineTo(676, 116);
+      ctx.stroke();
+    }
+
+    // 5. Soft rising smoke vapor plumes from damaged machinery bays & VENT-07
+    for (const vent of [
+      { x: 78, y: 288, speed: 24, drift: -6 },
+      { x: 822, y: 238, speed: 22, drift: 7 },
+      { x: 503, y: 404, speed: 28, drift: 5 },
+    ]) {
+      for (let i = 0; i < 4; i++) {
+        const phase = (t * 0.45 + i * 0.25) % 1;
+        const sx = vent.x + Math.sin(t * 2 + i * 1.9) * 6 + phase * vent.drift;
+        const sy = vent.y - phase * (vent.speed * 1.8);
+        const r = 5 + phase * 11;
+        const alpha = (1 - phase) * 0.22;
+        ctx.fillStyle = `rgba(148, 163, 184, ${alpha.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+  }
+
   function drawBackground() {
-    const emergency = hasCriticalPatient();
+    const emergency = hasCriticalPatient() || isAdvancedEnvironment();
 
     // Solid dark hull base prevents any ghosting during screen shake
     ctx.fillStyle = "#040812";
@@ -2836,6 +2984,7 @@
     // 3. Dynamic animated interior machinery & glowing telemetry consoles
     drawDynamicMachinery(emergency);
     drawControlPanels(emergency);
+    drawAdvancedEmergencyFX();
 
     // 4. Emergency strobes, overhead light cones, and atmospheric cold-mist motes
     drawEmergencyLights(emergency);
@@ -5073,6 +5222,68 @@
         // Corner rivets
         drawRivet(ctx, x + 5, topY + fullH - 5, 1.1);
         drawRivet(ctx, x + w - 5, topY + fullH - 5, 1.1);
+      } else if (obs.type === "energy") {
+        // Glowing high-voltage energy panel pylon (Level 2+ challenge obstacle)
+        const topY = y - 20;
+        const fullH = h + 20;
+        roundRect(x, topY, w, fullH, 6);
+        const eg = ctx.createLinearGradient(x, topY, x, topY + fullH);
+        eg.addColorStop(0, "#2c1e54");
+        eg.addColorStop(0.55, "#151232");
+        eg.addColorStop(1, "#09081a");
+        ctx.fillStyle = eg;
+        ctx.fill();
+        ctx.strokeStyle = "#a78bfa";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        // Cascading glowing plasma bars
+        for (let i = 0; i < 4; i++) {
+          const lit = (Math.floor(t * 6) + i) % 4 !== 0;
+          const by = topY + fullH - 12 - i * 8;
+          ctx.fillStyle = !lit ? "#1f1840" : i >= 2 ? "#38bdf8" : "#a78bfa";
+          ctx.fillRect(x + 8, by, w - 16, 4.5);
+        }
+
+        // Pulsing top energy node orb
+        ctx.save();
+        ctx.shadowColor = "#a78bfa";
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = "#e9d5ff";
+        ctx.beginPath();
+        ctx.arc(x + w / 2, topY + 2, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else if (obs.type === "damaged") {
+        // Cracked, scorched damaged machinery vent (Level 2+ challenge obstacle)
+        const topY = y - 16;
+        const fullH = h + 16;
+        roundRect(x, topY, w, fullH, 5);
+        const dg = ctx.createLinearGradient(x, topY, x, topY + fullH);
+        dg.addColorStop(0, "#2e1a22");
+        dg.addColorStop(0.5, "#191018");
+        dg.addColorStop(1, "#0a0810");
+        ctx.fillStyle = dg;
+        ctx.fill();
+        ctx.strokeStyle = "#fb7185";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        // Broken louver grille bars
+        for (let gy = topY + 8; gy < topY + fullH - 8; gy += 6) {
+          ctx.fillStyle = "#06040a";
+          ctx.fillRect(x + 6, gy, w - 12, 3.2);
+        }
+        // Jagged crack & blinking crimson warning LED
+        ctx.strokeStyle = "#040207";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 10, topY + 4);
+        ctx.lineTo(x + 22, topY + 20);
+        ctx.lineTo(x + 14, topY + fullH - 6);
+        ctx.stroke();
+        ctx.fillStyle = Math.sin(t * 11) > 0 ? "#fb7185" : "#450a0a";
+        ctx.fillRect(x + w - 11, topY + 4, 6, 4);
       }
     }
   }
