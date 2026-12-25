@@ -32,10 +32,10 @@
     { id: "console-left", kind: "machinery", x: 285, y: 168, w: 65, h: 148 },
     { id: "console-right", kind: "machinery", x: 550, y: 168, w: 65, h: 148 },
 
-    // Medical patient pods (housing footprint)
-    { id: "pod-01", kind: "pod", x: 93, y: 202, w: 184, h: 128 },
-    { id: "pod-02", kind: "pod", x: 358, y: 202, w: 184, h: 128 },
-    { id: "pod-03", kind: "pod", x: 623, y: 202, w: 184, h: 128 },
+    // Upper Deck Repair Stations (Power, Reactor, Oxygen)
+    { id: "station-power", kind: "pod", x: 93, y: 202, w: 184, h: 128 },
+    { id: "station-reactor", kind: "pod", x: 358, y: 202, w: 184, h: 128 },
+    { id: "station-oxygen", kind: "pod", x: 623, y: 202, w: 184, h: 128 },
 
     // Static floor obstacles: armored junction crates & corner bollards
     { id: "junction-left", kind: "obstacle", x: 4, y: 344, w: 40, h: 34 },
@@ -44,79 +44,132 @@
     { id: "bollard-right", kind: "obstacle", x: 864, y: 412, w: 24, h: 24 },
   ];
 
-  const TREATMENTS = [
+  // ---------------------------------------------------------------------------
+  // Six Interactive Ship Repair Stations (Unique Colors, Labels & Visuals)
+  // ---------------------------------------------------------------------------
+  const STATION_DEFS = [
     {
-      id: "gel",
-      code: "MED-GEL",
-      ailment: "SUIT BREACH",
+      index: 0,
+      id: "power",
+      label: "POWER",
+      shortCode: "PWR",
+      subsystem: "GRID CONDUIT",
+      color: "#fbbf24",
+      glow: "rgba(251, 191, 36, 0.45)",
+      dark: "#4a2c06",
+      hotkey: "1",
+      symbol: "bolt",
+      row: "upper",
+      x: 185,
+      y: 266,
+      w: 184,
+      h: 128,
+      interactX: 185,
+      interactY: 342,
+    },
+    {
+      index: 1,
+      id: "oxygen",
+      label: "OXYGEN",
+      shortCode: "OXY",
+      subsystem: "CRYO SCRUBBER",
+      color: "#38bdf8",
+      glow: "rgba(56, 189, 248, 0.45)",
+      dark: "#0a3352",
+      hotkey: "2",
+      symbol: "snowflake",
+      row: "upper",
+      x: 715,
+      y: 266,
+      w: 184,
+      h: 128,
+      interactX: 715,
+      interactY: 342,
+    },
+    {
+      index: 2,
+      id: "reactor",
+      label: "REACTOR",
+      shortCode: "RXR",
+      subsystem: "FUSION CORE",
+      color: "#fb7185",
+      glow: "rgba(251, 113, 133, 0.45)",
+      dark: "#4f1023",
+      hotkey: "3",
+      symbol: "atom",
+      row: "upper",
+      x: 450,
+      y: 266,
+      w: 184,
+      h: 128,
+      interactX: 450,
+      interactY: 342,
+    },
+    {
+      index: 3,
+      id: "lifesupport",
+      label: "LIFE SUPPORT",
+      shortCode: "LIF",
+      subsystem: "BIO VITALS",
       color: "#34d399",
       glow: "rgba(52, 211, 153, 0.45)",
-      dark: "#0f4c3a",
-      hotkey: "1",
+      dark: "#083d2c",
+      hotkey: "4",
       symbol: "cross",
-      x: 225,
+      row: "lower",
+      x: 200,
       y: 494,
-      interactX: 225,
+      w: 196,
+      h: 72,
+      interactX: 200,
       interactY: 430,
     },
     {
-      id: "cryo",
-      code: "CRYO-SERUM",
-      ailment: "PLASMA FEVER",
-      color: "#38bdf8",
-      glow: "rgba(56, 189, 248, 0.45)",
-      dark: "#0e3e66",
-      hotkey: "2",
-      symbol: "snowflake",
+      index: 4,
+      id: "navigation",
+      label: "NAVIGATION",
+      shortCode: "NAV",
+      subsystem: "STAR MAP",
+      color: "#a78bfa",
+      glow: "rgba(167, 139, 250, 0.45)",
+      dark: "#2d1659",
+      hotkey: "5",
+      symbol: "compass",
+      row: "lower",
       x: 450,
       y: 494,
+      w: 196,
+      h: 72,
       interactX: 450,
       interactY: 430,
     },
     {
-      id: "nano",
-      code: "NANO-CELL",
-      ailment: "NEURAL SHOCK",
-      color: "#fbbf24",
-      glow: "rgba(251, 191, 36, 0.45)",
-      dark: "#5c410a",
-      hotkey: "3",
-      symbol: "bolt",
-      x: 675,
+      index: 5,
+      id: "comms",
+      label: "COMMUNICATIONS",
+      shortCode: "COM",
+      subsystem: "SUBSPACE RELAY",
+      color: "#f472b6",
+      glow: "rgba(244, 114, 182, 0.45)",
+      dark: "#501336",
+      hotkey: "6",
+      symbol: "signal",
+      row: "lower",
+      x: 700,
       y: 494,
-      interactX: 675,
+      w: 196,
+      h: 72,
+      interactX: 700,
       interactY: 430,
     },
   ];
 
-  const EJECT_PAD = {
-    x: 822,
-    y: 494,
-    w: 92,
-    h: 52,
-    interactX: 816,
-    interactY: 430,
-  };
-
-  const POD_POSITIONS = [
-    { index: 0, label: "POD-01", x: 185, y: 266, w: 184, h: 128, interactY: 342 },
-    { index: 1, label: "POD-02", x: 450, y: 266, w: 184, h: 128, interactY: 342 },
-    { index: 2, label: "POD-03", x: 715, y: 266, w: 184, h: 128, interactY: 342 },
+  // Kept as lightweight visual references for floor LED guide strips in static interior
+  const TREATMENTS = [
+    { id: "lifesupport", x: 200, color: "#34d399", glow: "rgba(52, 211, 153, 0.45)" },
+    { id: "navigation", x: 450, color: "#a78bfa", glow: "rgba(167, 139, 250, 0.45)" },
+    { id: "comms", x: 700, color: "#f472b6", glow: "rgba(244, 114, 182, 0.45)" },
   ];
-
-  const CREW_NAMES = [
-    "LT. VEGA",
-    "ENS. KORA",
-    "CMD. ORIN",
-    "ENG. SATO",
-    "SPEC. LYRA",
-    "PILOT DAX",
-    "BIO. NALA",
-    "TECH. RHO",
-  ];
-
-  const SKIN_TONES = ["#f2c6a0", "#d9a27b", "#9f6c4f", "#7ec8e3", "#b8e0d2", "#c8b6ff"];
-  const SUIT_ACCENTS = ["#38bdf8", "#818cf8", "#2dd4bf", "#f472b6", "#fb923c"];
 
   // ---------------------------------------------------------------------------
   // DOM References
@@ -472,47 +525,45 @@
       autoTarget: null, // { x, y, onArrive }
       interactFlash: 0,
     },
-    pods: POD_POSITIONS.map((pos) => ({
-      ...pos,
-      patient: null,
+    pods: STATION_DEFS.map((def) => ({
+      ...def,
+      faulted: false,
+      hp: 1,
+      drainRate: 0,
       flash: 0,
-      flashColor: "#34d399",
+      flashColor: def.color,
       cooldown: 0,
+      sparkTimer: rand(0.15, 0.45),
     })),
+    repairBeams: [],
     particles: [],
     floats: [],
     pointer: { x: 0, y: 0, inside: false },
   };
 
-  // Seed one calm decorative patient on the title screen so the bay feels alive
+  function getStation(id) {
+    return state.pods.find((s) => s.id === id) || null;
+  }
+
+  // Seed calm preview faults on title screen so all 6 unique stations glow vividly
   function seedTitlePreview() {
-    state.pods.forEach((pod) => {
-      pod.patient = null;
-      pod.flash = 0;
-      pod.cooldown = 0;
+    state.pods.forEach((st) => {
+      st.faulted = false;
+      st.hp = 1;
+      st.drainRate = 0;
+      st.flash = 0;
+      st.cooldown = 0;
     });
-    state.pods[0].patient = {
-      name: "ENS. KORA",
-      treatmentId: "gel",
-      hp: 0.86,
-      maxTime: 18,
-      drainRate: 0,
-      skin: SKIN_TONES[1],
-      accent: SUIT_ACCENTS[0],
-      pulseOffset: 0,
-      savedAnim: 0,
-    };
-    state.pods[2].patient = {
-      name: "CMD. ORIN",
-      treatmentId: "cryo",
-      hp: 0.72,
-      maxTime: 18,
-      drainRate: 0,
-      skin: SKIN_TONES[3],
-      accent: SUIT_ACCENTS[2],
-      pulseOffset: 1.8,
-      savedAnim: 0,
-    };
+    const power = getStation("power");
+    const comms = getStation("comms");
+    if (power) {
+      power.faulted = true;
+      power.hp = 0.72;
+    }
+    if (comms) {
+      comms.faulted = true;
+      comms.hp = 0.64;
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -629,14 +680,17 @@
     state.doctor.colliding = false;
     state.doctor.lastObstacle = null;
 
-    state.pods.forEach((pod) => {
-      pod.patient = null;
-      pod.flash = 0;
-      pod.cooldown = 0;
+    state.pods.forEach((st) => {
+      st.faulted = false;
+      st.hp = 1;
+      st.drainRate = 0;
+      st.flash = 0;
+      st.cooldown = 0;
     });
+    state.repairBeams.length = 0;
 
-    // Spawn the first patient immediately so action begins right away.
-    spawnPatient(1);
+    // Trigger an initial station fault so repair action begins right away.
+    triggerStationFault("power");
     syncButtons();
   }
 
@@ -669,167 +723,112 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Patient & Interaction Logic
+  // Repair Station Fault & Interaction Logic (All 6 Ship Subsystems)
   // ---------------------------------------------------------------------------
-  function spawnPatient(forcedPodIndex = null) {
-    const emptyPods = state.pods.filter((p) => !p.patient && p.cooldown <= 0);
-    if (emptyPods.length === 0) return false;
+  function triggerStationFault(forcedId = null) {
+    const healthy = state.pods.filter((s) => !s.faulted && s.cooldown <= 0);
+    if (healthy.length === 0) return false;
 
-    let pod = null;
-    if (forcedPodIndex !== null) {
-      pod = emptyPods.find((p) => p.index === forcedPodIndex) || emptyPods[0];
-    } else {
-      pod = pick(emptyPods);
-    }
+    const st = forcedId
+      ? healthy.find((s) => s.id === forcedId) || healthy[0]
+      : pick(healthy);
 
-    const treatment = pick(TREATMENTS);
-    const maxTime = clamp(16.5 - (state.shift - 1) * 0.9, 8.2, 16.5);
+    const maxTime = clamp(18.5 - (state.shift - 1) * 1.1, 8.8, 18.5);
+    st.faulted = true;
+    st.hp = 1;
+    st.drainRate = 1 / maxTime;
+    st.flash = 0.4;
+    st.flashColor = st.color;
+    st.sparkTimer = 0.1;
 
-    pod.patient = {
-      name: pick(CREW_NAMES),
-      treatmentId: treatment.id,
-      hp: 1,
-      maxTime,
-      drainRate: 1 / maxTime,
-      skin: pick(SKIN_TONES),
-      accent: pick(SUIT_ACCENTS),
-      pulseOffset: rand(0, Math.PI * 2),
-      arriveAnim: 1,
-    };
-    pod.flash = 0.35;
-    pod.flashColor = treatment.color;
-    spawnParticles(pod.x, pod.y - 8, treatment.color, 10, 80);
+    spawnParticles(st.x, st.y - 6, st.color, 12, 95);
+    spawnFloat(st.x, st.y - (st.row === "upper" ? 56 : 44), `${st.shortCode} FAULT!`, st.color, 13);
     AudioFX.arrive();
     return true;
   }
 
-  function pickupTreatment(treatment) {
-    state.doctor.held = treatment.id;
-    state.doctor.interactFlash = 0.25;
-    spawnParticles(treatment.x, treatment.y - 26, treatment.color, 12, 95);
-    spawnFloat(state.doctor.x, state.doctor.y - 82, treatment.code, treatment.color, 13);
-    AudioFX.pickup();
-  }
+  function repairStation(st) {
+    const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
+    state.repairBeams.push({
+      x1: state.doctor.x,
+      y1: state.doctor.y - 26,
+      x2: st.x,
+      y2: beamTargetY,
+      color: st.color,
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    state.doctor.interactFlash = 0.3;
 
-  function clearHeldItem() {
-    if (!state.doctor.held) return;
-    state.doctor.held = null;
-    state.doctor.interactFlash = 0.2;
-    spawnParticles(EJECT_PAD.x, EJECT_PAD.y - 18, "#94a3b8", 8, 70);
-    spawnFloat(state.doctor.x, state.doctor.y - 82, "CLEARED", "#cbd5e1", 12);
-    AudioFX.clear();
-  }
-
-  function treatPod(pod) {
-    if (!pod.patient) {
-      spawnFloat(pod.x, pod.y - 46, "POD EMPTY", "#94a3b8", 12);
+    if (!st.faulted) {
+      st.flash = 0.25;
+      st.flashColor = st.color;
+      spawnParticles(st.x, beamTargetY, st.color, 8, 65);
+      spawnFloat(st.x, st.y - (st.row === "upper" ? 52 : 42), `${st.label}: OK`, st.color, 11);
+      AudioFX.pickup();
       return;
     }
 
-    const needed = getTreatment(pod.patient.treatmentId);
+    const speedBonus = Math.round(st.hp * 90);
+    state.combo += 1;
+    if (state.combo > state.bestCombo) state.bestCombo = state.combo;
+    const comboBonus = (state.combo - 1) * 35;
+    const earned = 120 + speedBonus + comboBonus;
+    state.score += earned;
+    state.saved += 1;
+    state.shift = 1 + Math.floor(state.saved / 6);
 
-    if (!state.doctor.held) {
-      spawnFloat(pod.x, pod.y - 54, `NEED ${needed.code}`, needed.color, 13);
-      pod.flash = 0.28;
-      pod.flashColor = needed.color;
-      AudioFX.wrong();
-      return;
+    if (state.score > state.highScore) {
+      state.highScore = state.score;
+      saveHighScore(state.highScore);
     }
 
-    if (state.doctor.held === pod.patient.treatmentId) {
-      // Successful stabilization!
-      const speedBonus = Math.round(pod.patient.hp * 80);
-      state.combo += 1;
-      if (state.combo > state.bestCombo) state.bestCombo = state.combo;
-      const comboBonus = (state.combo - 1) * 35;
-      const earned = 100 + speedBonus + comboBonus;
-      state.score += earned;
-      state.saved += 1;
-      state.shift = 1 + Math.floor(state.saved / 6);
+    st.faulted = false;
+    st.hp = 1;
+    st.drainRate = 0;
+    st.cooldown = 1.6;
+    st.flash = 0.55;
+    st.flashColor = "#34d399";
 
-      if (state.score > state.highScore) {
-        state.highScore = state.score;
-        saveHighScore(state.highScore);
-      }
-
-      spawnParticles(pod.x, pod.y, needed.color, 24, 155);
-      spawnParticles(pod.x, pod.y, "#ffffff", 10, 95);
-      spawnFloat(pod.x, pod.y - 52, `+${earned} SAVED`, "#34d399", 16);
-      if (state.combo >= 2) {
-        spawnFloat(pod.x, pod.y - 72, `COMBO x${state.combo}`, "#fbbf24", 13);
-      }
-
-      pod.patient = null;
-      pod.cooldown = 0.75;
-      pod.flash = 0.55;
-      pod.flashColor = "#34d399";
-      state.doctor.held = null;
-      state.doctor.interactFlash = 0.35;
-      state.flashAlpha = 0.12;
-      state.flashColor = needed.color;
-      AudioFX.heal(state.combo);
-    } else {
-      // Wrong treatment — brief penalty & buzzer
-      pod.patient.hp = Math.max(0.08, pod.patient.hp - 0.14);
-      state.combo = 0;
-      pod.flash = 0.45;
-      pod.flashColor = "#fb7185";
-      triggerShake(5, 0.18);
-      spawnParticles(pod.x, pod.y, "#fb7185", 14, 115);
-      spawnFloat(pod.x, pod.y - 54, "WRONG SERUM!", "#fb7185", 14);
-      AudioFX.wrong();
+    spawnParticles(st.x, beamTargetY, st.color, 22, 145);
+    spawnParticles(st.x, beamTargetY, "#ffffff", 10, 95);
+    spawnFloat(st.x, st.y - (st.row === "upper" ? 56 : 44), `+${earned} FIXED`, "#34d399", 15);
+    if (state.combo >= 2) {
+      spawnFloat(st.x, st.y - (st.row === "upper" ? 76 : 62), `COMBO x${state.combo}`, "#fbbf24", 13);
     }
+
+    state.flashAlpha = 0.1;
+    state.flashColor = st.color;
+    AudioFX.heal(state.combo);
   }
 
-  function findNearestInteractable(maxDist = 82) {
+  function walkToStation(st, autoRepair = true) {
+    if (!st) return;
+    state.doctor.autoTarget = {
+      x: st.interactX,
+      y: st.interactY,
+      onArrive: autoRepair ? () => repairStation(st) : null,
+    };
+  }
+
+  function findNearestInteractable(maxDist = 96) {
     let best = null;
     let bestDist = maxDist;
-
-    // Check pods
-    for (const pod of state.pods) {
-      const dx = state.doctor.x - pod.x;
-      const dy = state.doctor.y - pod.interactY;
-      const d = Math.hypot(dx, dy);
+    for (const st of state.pods) {
+      const d = Math.hypot(state.doctor.x - st.interactX, state.doctor.y - st.interactY);
       if (d < bestDist) {
         bestDist = d;
-        best = { type: "pod", item: pod, dist: d };
+        best = { type: "station", item: st, dist: d };
       }
     }
-
-    // Check supply dispensers
-    for (const tr of TREATMENTS) {
-      const dx = state.doctor.x - tr.interactX;
-      const dy = state.doctor.y - tr.interactY;
-      const d = Math.hypot(dx, dy);
-      if (d < bestDist) {
-        bestDist = d;
-        best = { type: "dispenser", item: tr, dist: d };
-      }
-    }
-
-    // Check eject pad
-    const edx = state.doctor.x - EJECT_PAD.interactX;
-    const edy = state.doctor.y - EJECT_PAD.interactY;
-    const ed = Math.hypot(edx, edy);
-    if (ed < bestDist) {
-      best = { type: "eject", item: EJECT_PAD, dist: ed };
-    }
-
     return best;
   }
 
   function performContextInteract() {
     if (state.mode !== "playing") return;
-    const target = findNearestInteractable(96);
+    const target = findNearestInteractable(104);
     if (!target) return;
-
-    if (target.type === "dispenser") {
-      pickupTreatment(target.item);
-    } else if (target.type === "pod") {
-      treatPod(target.item);
-    } else if (target.type === "eject") {
-      clearHeldItem();
-    }
+    repairStation(target.item);
   }
 
   // ---------------------------------------------------------------------------
@@ -891,21 +890,12 @@
       return;
     }
 
-    // Quick-dispense hotkeys 1, 2, 3 let keyboard players stay snappy too
-    if (code === "Digit1" || code === "Numpad1") {
-      pickupTreatment(TREATMENTS[0]);
-      return;
-    }
-    if (code === "Digit2" || code === "Numpad2") {
-      pickupTreatment(TREATMENTS[1]);
-      return;
-    }
-    if (code === "Digit3" || code === "Numpad3") {
-      pickupTreatment(TREATMENTS[2]);
-      return;
-    }
-    if (code === "KeyX" || code === "KeyQ") {
-      clearHeldItem();
+    // Quick-dispatch hotkeys 1-6 walk the astronaut straight to each repair station
+    const hotkeyIdx = ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"].indexOf(code);
+    const numpadIdx = ["Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6"].indexOf(code);
+    const stationIdx = hotkeyIdx !== -1 ? hotkeyIdx : numpadIdx;
+    if (stationIdx !== -1 && state.pods[stationIdx]) {
+      walkToStation(state.pods[stationIdx], true);
       return;
     }
 
@@ -969,49 +959,18 @@
       return;
     }
 
-    // Playing: check clicks on pods, dispensers, eject pad, or open floor
-    for (const pod of state.pods) {
+    // Playing: check clicks on any of the 6 repair stations, or open floor
+    for (const st of state.pods) {
       const rect = {
-        x: pod.x - pod.w / 2,
-        y: pod.y - pod.h / 2 - 20,
-        w: pod.w,
-        h: pod.h + 44,
+        x: st.x - st.w / 2,
+        y: st.y - st.h / 2 - (st.row === "upper" ? 20 : 6),
+        w: st.w,
+        h: st.h + (st.row === "upper" ? 26 : 12),
       };
       if (pointInRect(pt.x, pt.y, rect)) {
-        state.doctor.autoTarget = {
-          x: pod.x,
-          y: pod.interactY,
-          onArrive: () => treatPod(pod),
-        };
+        walkToStation(st, true);
         return;
       }
-    }
-
-    for (const tr of TREATMENTS) {
-      const rect = { x: tr.x - 86, y: 454, w: 172, h: 78 };
-      if (pointInRect(pt.x, pt.y, rect)) {
-        state.doctor.autoTarget = {
-          x: tr.interactX,
-          y: tr.interactY,
-          onArrive: () => pickupTreatment(tr),
-        };
-        return;
-      }
-    }
-
-    const ejectRect = {
-      x: EJECT_PAD.x - EJECT_PAD.w / 2,
-      y: EJECT_PAD.y - EJECT_PAD.h / 2 - 6,
-      w: EJECT_PAD.w,
-      h: EJECT_PAD.h + 12,
-    };
-    if (pointInRect(pt.x, pt.y, ejectRect)) {
-      state.doctor.autoTarget = {
-        x: EJECT_PAD.interactX,
-        y: EJECT_PAD.interactY,
-        onArrive: () => clearHeldItem(),
-      };
-      return;
     }
 
     // Walk to clicked floor position (pushed outside solid obstacles)
@@ -1035,32 +994,17 @@
     if (state.mode === "gameover") {
       return pointInRect(px, py, state.buttons.playAgain) ? "btn-again" : null;
     }
-    for (const pod of state.pods) {
+    for (const st of state.pods) {
       if (
         pointInRect(px, py, {
-          x: pod.x - pod.w / 2,
-          y: pod.y - pod.h / 2 - 20,
-          w: pod.w,
-          h: pod.h + 44,
+          x: st.x - st.w / 2,
+          y: st.y - st.h / 2 - (st.row === "upper" ? 20 : 6),
+          w: st.w,
+          h: st.h + (st.row === "upper" ? 26 : 12),
         })
       ) {
-        return `pod-${pod.index}`;
+        return `station-${st.id}`;
       }
-    }
-    for (const tr of TREATMENTS) {
-      if (pointInRect(px, py, { x: tr.x - 86, y: 454, w: 172, h: 78 })) {
-        return `tr-${tr.id}`;
-      }
-    }
-    if (
-      pointInRect(px, py, {
-        x: EJECT_PAD.x - EJECT_PAD.w / 2,
-        y: EJECT_PAD.y - EJECT_PAD.h / 2 - 6,
-        w: EJECT_PAD.w,
-        h: EJECT_PAD.h + 12,
-      })
-    ) {
-      return "eject";
     }
     return null;
   }
@@ -1315,45 +1259,56 @@
       doc.trailTimer = 0;
     }
 
-    // Patient spawning cadence scales smoothly with shift level
-    const activeCount = state.pods.reduce((acc, p) => acc + (p.patient ? 1 : 0), 0);
+    // Decay active repair laser beams
+    for (let i = state.repairBeams.length - 1; i >= 0; i--) {
+      state.repairBeams[i].life -= dt;
+      if (state.repairBeams[i].life <= 0) state.repairBeams.splice(i, 1);
+    }
+
+    // Station fault spawning cadence scales smoothly with shift level
+    const activeCount = state.pods.reduce((acc, s) => acc + (s.faulted ? 1 : 0), 0);
     state.spawnTimer -= dt;
     if (state.spawnTimer <= 0) {
-      const spawned = spawnPatient();
-      const baseInterval = clamp(4.8 - (state.shift - 1) * 0.45, 1.9, 4.8);
-      state.spawnTimer = spawned
+      const triggered = triggerStationFault();
+      const baseInterval = clamp(4.6 - (state.shift - 1) * 0.42, 1.85, 4.6);
+      state.spawnTimer = triggered
         ? activeCount === 0
           ? baseInterval * 0.65
           : baseInterval
         : 0.7;
-    } else if (activeCount === 0 && state.spawnTimer > 1.1) {
-      state.spawnTimer = 1.0;
+    } else if (activeCount === 0 && state.spawnTimer > 1.2) {
+      state.spawnTimer = 1.1;
     }
 
-    // Update each patient pod
-    for (const pod of state.pods) {
-      if (pod.flash > 0) pod.flash = Math.max(0, pod.flash - dt);
-      if (pod.cooldown > 0) pod.cooldown = Math.max(0, pod.cooldown - dt);
+    // Update all 6 repair stations
+    for (const st of state.pods) {
+      if (st.flash > 0) st.flash = Math.max(0, st.flash - dt);
+      if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
 
-      const pt = pod.patient;
-      if (!pt) continue;
+      if (!st.faulted) continue;
 
-      if (pt.arriveAnim > 0) pt.arriveAnim = Math.max(0, pt.arriveAnim - dt * 3);
-      pt.hp -= pt.drainRate * dt;
+      st.hp -= st.drainRate * dt;
+      st.sparkTimer -= dt;
+      if (st.sparkTimer <= 0) {
+        st.sparkTimer = st.hp < 0.3 ? rand(0.12, 0.25) : rand(0.32, 0.6);
+        spawnParticles(st.x + rand(-28, 28), st.y + rand(-14, 8), st.color, 3, 75);
+      }
 
-      if (pt.hp <= 0) {
-        // Patient flatlined
+      if (st.hp <= 0) {
+        // System failure
         state.lives -= 1;
         state.combo = 0;
-        pod.patient = null;
-        pod.cooldown = 1.1;
-        pod.flash = 0.75;
-        pod.flashColor = "#fb7185";
+        st.faulted = false;
+        st.hp = 1;
+        st.drainRate = 0;
+        st.cooldown = 2.0;
+        st.flash = 0.75;
+        st.flashColor = "#fb7185";
         triggerShake(10, 0.34);
         state.flashAlpha = 0.25;
         state.flashColor = "#fb7185";
-        spawnParticles(pod.x, pod.y, "#fb7185", 28, 175);
-        spawnFloat(pod.x, pod.y - 48, "CRITICAL LOSS!", "#fb7185", 17);
+        spawnParticles(st.x, st.y, "#fb7185", 26, 170);
+        spawnFloat(st.x, st.y - (st.row === "upper" ? 50 : 40), `${st.shortCode} OFFLINE!`, "#fb7185", 16);
         AudioFX.criticalFail();
 
         if (state.lives <= 0) {
@@ -1948,7 +1903,7 @@
   }
 
   function hasCriticalPatient() {
-    return state.mode === "playing" && state.pods.some((p) => p.patient && p.patient.hp < 0.3);
+    return state.mode === "playing" && state.pods.some((s) => s.faulted && s.hp < 0.3);
   }
 
   function drawSpaceViewport() {
@@ -2462,203 +2417,329 @@
       ctx.lineTo(-0.02 * size, -size * 0.06);
       ctx.closePath();
       ctx.fill();
+    } else if (symbol === "atom") {
+      ctx.lineWidth = Math.max(1.4, size * 0.13);
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i * Math.PI) / 3);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, size * 0.5, size * 0.21, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.15, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (symbol === "compass") {
+      ctx.lineWidth = Math.max(1.4, size * 0.13);
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, -size * 0.42);
+      ctx.lineTo(size * 0.18, 0);
+      ctx.lineTo(0, size * 0.42);
+      ctx.lineTo(-size * 0.18, 0);
+      ctx.closePath();
+      ctx.fill();
+    } else if (symbol === "signal") {
+      ctx.beginPath();
+      ctx.arc(-size * 0.16, size * 0.2, size * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = Math.max(1.5, size * 0.14);
+      for (const r of [0.34, 0.56]) {
+        ctx.beginPath();
+        ctx.arc(-size * 0.16, size * 0.2, size * r, -Math.PI * 0.52, Math.PI * 0.04);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }
 
-  function drawPod(pod, isNearest) {
-    const x = pod.x - pod.w / 2;
-    const y = pod.y - pod.h / 2;
-    const pt = pod.patient;
-    const tr = pt ? getTreatment(pt.treatmentId) : null;
-    const critical = pt && pt.hp < 0.3;
-    const pulse = 0.5 + 0.5 * Math.sin(state.time * (critical ? 14 : 4.5));
-    const hovered = state.hoverTarget === `pod-${pod.index}`;
+  function drawPowerStationVisual(st, cx, cy, t, alert) {
+    // Twin golden Tesla coil pylons + live crackling electric arc
+    for (const dx of [-34, 34]) {
+      roundRect(cx + dx - 10, cy - 26, 20, 48, 5);
+      ctx.fillStyle = "#1b283b";
+      ctx.fill();
+      ctx.strokeStyle = alert ? "#fb7185" : "#fbbf24";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
 
-    // Floor interact ring
+      // Glowing copper coil rings
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "#fbbf24" : "#b45309";
+        ctx.fillRect(cx + dx - 12, cy - 18 + i * 9, 24, 3.5);
+      }
+
+      // Electrode dome orb
+      ctx.beginPath();
+      ctx.arc(cx + dx, cy - 29, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = alert ? "#fb7185" : "#fde68a";
+      ctx.fill();
+    }
+
+    // Animated jagged electric arc jumping between electrodes
+    ctx.save();
+    ctx.strokeStyle = alert ? "#fda4af" : "#fef08a";
+    ctx.lineWidth = 2.2;
+    ctx.shadowColor = alert ? "#fb7185" : "#fbbf24";
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.moveTo(cx - 26, cy - 29);
+    for (let i = 1; i <= 5; i++) {
+      const px = cx - 26 + i * 8.6;
+      const py = cy - 29 + Math.sin(t * 28 + i * 3.7) * (alert ? 11 : 6);
+      ctx.lineTo(px, py);
+    }
+    ctx.lineTo(cx + 26, cy - 29);
+    ctx.stroke();
+    ctx.restore();
+
+    // Central voltage charge meter
+    roundRect(cx - 18, cy - 8, 36, 22, 4);
+    ctx.fillStyle = "#060d18";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.4)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    const bars = Math.max(1, Math.round(st.hp * 4));
+    for (let b = 0; b < 4; b++) {
+      ctx.fillStyle = b < bars ? (alert ? "#fb7185" : "#fbbf24") : "#1e293b";
+      ctx.fillRect(cx - 14 + b * 7.5, cy + 8 - (b + 1) * 3.2, 5.5, (b + 1) * 3.2);
+    }
+  }
+
+  function drawReactorStationVisual(st, cx, cy, t, alert) {
+    // Angled heavy radiator fins flanking fusion chamber
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        roundRect(cx + side * (36 + i * 7) - 3, cy - 22 + i * 4, 6, 36 - i * 6, 2);
+        ctx.fillStyle = "#22324a";
+        ctx.fill();
+        ctx.fillStyle = alert ? "rgba(251, 113, 133, 0.8)" : "rgba(244, 63, 94, 0.45)";
+        ctx.fillRect(cx + side * (36 + i * 7) - 1, cy - 18 + i * 4, 2, 28 - i * 6);
+      }
+    }
+
+    // Counter-rotating magnetic containment rings
+    ctx.save();
+    ctx.translate(cx, cy - 2);
+    for (let i = 0; i < 2; i++) {
+      ctx.save();
+      ctx.rotate(t * (i === 0 ? 1.8 : -1.5) * (alert ? 2.1 : 1) + i * 0.9);
+      ctx.strokeStyle = i === 0 ? "#fb7185" : "#fda4af";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 29, 11, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Pulsing plasma core orb
+    const pulse = 1 + Math.sin(t * (alert ? 12 : 4.2)) * 0.14;
+    const coreR = 13.5 * pulse;
+    const coreGrad = ctx.createRadialGradient(-2, -3, 2, 0, 0, coreR + 6);
+    coreGrad.addColorStop(0, "#fff1f2");
+    coreGrad.addColorStop(0.45, "#fb7185");
+    coreGrad.addColorStop(0.8, "#be123c");
+    coreGrad.addColorStop(1, "rgba(190, 18, 60, 0)");
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, coreR + 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawOxygenStationVisual(st, cx, cy, t, alert) {
+    // Dual tall translucent cyan cryo-O2 liquid tanks
+    for (const dx of [-34, 34]) {
+      roundRect(cx + dx - 13, cy - 29, 26, 52, 8);
+      ctx.fillStyle = "#04111e";
+      ctx.fill();
+      ctx.strokeStyle = alert ? "#fb7185" : "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Liquid level
+      const fillH = Math.max(10, 44 * (st.faulted ? Math.max(0.2, st.hp) : 0.84) + Math.sin(t * 2 + dx) * 2.2);
+      ctx.save();
+      roundRect(cx + dx - 11, cy - 27, 22, 48, 6);
+      ctx.clip();
+      const lGrad = ctx.createLinearGradient(0, cy + 21 - fillH, 0, cy + 21);
+      lGrad.addColorStop(0, alert ? "rgba(251, 113, 133, 0.75)" : "rgba(125, 211, 252, 0.82)");
+      lGrad.addColorStop(1, alert ? "rgba(136, 19, 55, 0.9)" : "rgba(3, 105, 161, 0.92)");
+      ctx.fillStyle = lGrad;
+      ctx.fillRect(cx + dx - 11, cy + 21 - fillH, 22, fillH);
+
+      // Rising O2 bubbles
+      ctx.fillStyle = "rgba(224, 242, 254, 0.72)";
+      for (let b = 0; b < 4; b++) {
+        const by = cy + 18 - ((t * 22 + b * 14 + dx) % 40);
+        const bx = cx + dx + Math.sin(t * 3 + b * 2) * 5;
+        ctx.beginPath();
+        ctx.arc(bx, by, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Center intake turbine wheel
+    ctx.save();
+    ctx.translate(cx, cy - 3);
+    ctx.beginPath();
+    ctx.arc(0, 0, 16, 0, Math.PI * 2);
+    ctx.fillStyle = "#061321";
+    ctx.fill();
+    ctx.strokeStyle = alert ? "#fb7185" : "#7dd3fc";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.rotate(t * (alert ? 8.5 : 3.2));
+    ctx.fillStyle = "#38bdf8";
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -2);
+      ctx.lineTo(12, -4);
+      ctx.lineTo(13, 3);
+      ctx.lineTo(0, 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = "#e0f2fe";
+    ctx.beginPath();
+    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawPod(st, isNearest) {
+    const x = st.x - st.w / 2;
+    const y = st.y - st.h / 2;
+    const critical = st.faulted && st.hp < 0.3;
+    const pulse = 0.5 + 0.5 * Math.sin(state.time * (critical ? 14 : 4.5));
+    const hovered = state.hoverTarget === `station-${st.id}`;
+
+    // Floor interact ring in front of the station
     ctx.save();
     const ringColor = critical
-      ? `rgba(251, 113, 133, ${(0.35 + pulse * 0.45).toFixed(3)})`
-      : tr
-        ? tr.glow
-        : "rgba(56, 189, 248, 0.2)";
-    ctx.strokeStyle = isNearest || hovered ? "#e0f2fe" : ringColor;
-    ctx.lineWidth = isNearest || hovered ? 2.5 : 1.5;
+      ? `rgba(251, 113, 133, ${(0.45 + pulse * 0.45).toFixed(3)})`
+      : st.faulted
+        ? st.glow
+        : "rgba(125, 211, 252, 0.22)";
+    ctx.strokeStyle = isNearest || hovered ? "#f0f9ff" : ringColor;
+    ctx.lineWidth = isNearest || hovered ? 2.6 : st.faulted ? 2 : 1.4;
     ctx.beginPath();
-    ctx.ellipse(pod.x, pod.interactY + 2, 46, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(st.x, st.interactY + 2, 46, 13, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
 
     // Base shadow
-    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
     ctx.beginPath();
-    ctx.ellipse(pod.x, y + pod.h + 4, pod.w * 0.48, 12, 0, 0, Math.PI * 2);
+    ctx.ellipse(st.x, y + st.h + 4, st.w * 0.48, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Pod outer metallic housing
-    roundRect(x, y, pod.w, pod.h, 16);
-    const bodyGrad = ctx.createLinearGradient(x, y, x, y + pod.h);
-    bodyGrad.addColorStop(0, "#1c3556");
-    bodyGrad.addColorStop(0.6, "#10233d");
-    bodyGrad.addColorStop(1, "#0a172a");
+    // Armored station chassis
+    roundRect(x, y, st.w, st.h, 14);
+    const bodyGrad = ctx.createLinearGradient(x, y, x, y + st.h);
+    bodyGrad.addColorStop(0, "#1c2d45");
+    bodyGrad.addColorStop(0.55, "#0f1c30");
+    bodyGrad.addColorStop(1, "#070e1b");
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
-    const borderColor = pod.flash > 0
-      ? pod.flashColor
+    const borderColor = st.flash > 0
+      ? st.flashColor
       : critical
         ? "#fb7185"
         : isNearest || hovered
-          ? "#7dd3fc"
-          : tr
-            ? tr.color
-            : "rgba(56, 189, 248, 0.34)";
+          ? "#e0f2fe"
+          : st.faulted
+            ? st.color
+            : "rgba(148, 163, 184, 0.36)";
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = isNearest || hovered || pod.flash > 0 ? 3 : 2;
+    ctx.lineWidth = isNearest || hovered || st.flash > 0 || st.faulted ? 2.6 : 1.8;
     ctx.stroke();
 
-    // Inner glass chamber
-    roundRect(x + 12, y + 14, pod.w - 24, pod.h - 44, 12);
-    const chamberGrad = ctx.createLinearGradient(x, y + 14, x, y + pod.h - 30);
-    if (pt) {
-      chamberGrad.addColorStop(0, "rgba(15, 42, 70, 0.96)");
-      chamberGrad.addColorStop(1, critical ? "rgba(84, 16, 36, 0.92)" : "rgba(6, 20, 38, 0.96)");
-    } else {
-      chamberGrad.addColorStop(0, "rgba(8, 22, 40, 0.95)");
-      chamberGrad.addColorStop(1, "rgba(4, 12, 24, 0.95)");
-    }
-    ctx.fillStyle = chamberGrad;
+    // Inner recessed hardware bay
+    roundRect(x + 12, y + 16, st.w - 24, st.h - 46, 10);
+    ctx.fillStyle = st.faulted ? st.dark : "rgba(5, 11, 22, 0.96)";
     ctx.fill();
-    ctx.strokeStyle = pt ? (critical ? "rgba(251, 113, 133, 0.7)" : tr.glow) : "rgba(56, 189, 248, 0.18)";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = st.faulted ? st.color : "rgba(125, 211, 252, 0.16)";
+    ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Pod label badge on top housing
+    // Colored top header accent bar & label
+    ctx.fillStyle = st.color;
+    roundRect(x + 28, y + 3, st.w - 56, 3, 1.5);
+    ctx.fill();
+
     ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "center";
-    ctx.fillStyle = "#8cb4d9";
-    ctx.fillText(pod.label, pod.x, y + 10);
+    ctx.fillStyle = st.color;
+    ctx.fillText(`[${st.hotkey}] ${st.label}`, st.x, y + 13);
 
-    if (pt) {
-      // Draw patient lying/resting inside cryo-glass pod
-      const bob = Math.sin(state.time * 2.6 + pt.pulseOffset) * 1.4;
-
-      // Bed cushion
-      roundRect(pod.x - 62, y + 60, 124, 16, 6);
-      ctx.fillStyle = "#122c4a";
-      ctx.fill();
-
-      // Crew torso / space suit
-      roundRect(pod.x - 20, y + 40 + bob, 82, 28, 12);
-      ctx.fillStyle = "#dceeff";
-      ctx.fill();
-      ctx.fillStyle = pt.accent;
-      ctx.fillRect(pod.x - 2, y + 40 + bob, 14, 28);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.25)";
-      ctx.fillRect(pod.x + 26, y + 40 + bob, 8, 28);
-
-      // Crew head & helmet collar
-      ctx.beginPath();
-      ctx.arc(pod.x - 36, y + 52 + bob, 16, 0, Math.PI * 2);
-      ctx.fillStyle = pt.skin;
-      ctx.fill();
-      ctx.strokeStyle = "rgba(226, 241, 255, 0.65)";
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
-      // Eyes (worried when critical)
-      ctx.fillStyle = "#0b172a";
-      if (critical) {
-        ctx.fillRect(pod.x - 42, y + 48 + bob, 4, 2);
-        ctx.fillRect(pod.x - 34, y + 48 + bob, 4, 2);
-      } else {
-        ctx.beginPath();
-        ctx.arc(pod.x - 40, y + 50 + bob, 1.8, 0, Math.PI * 2);
-        ctx.arc(pod.x - 32, y + 50 + bob, 1.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Glass reflection sheen
-      ctx.save();
-      roundRect(x + 12, y + 14, pod.w - 24, pod.h - 44, 12);
-      ctx.clip();
-      ctx.fillStyle = "rgba(186, 230, 253, 0.08)";
-      ctx.beginPath();
-      ctx.moveTo(x + 24, y + 14);
-      ctx.lineTo(x + 62, y + 14);
-      ctx.lineTo(x + 34, y + 98);
-      ctx.lineTo(x + 4, y + 98);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-
-      // Patient name & stability meter in pod footer
-      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
-      ctx.textAlign = "left";
-      ctx.fillStyle = "#e2f1ff";
-      ctx.fillText(pt.name, x + 16, y + pod.h - 14);
-
-      const barX = x + 84;
-      const barY = y + pod.h - 22;
-      const barW = pod.w - 100;
-      const barH = 10;
-      roundRect(barX, barY, barW, barH, 5);
-      ctx.fillStyle = "rgba(0, 0, 0, 0.55)";
-      ctx.fill();
-
-      const hpColor = pt.hp > 0.55 ? "#34d399" : pt.hp > 0.3 ? "#fbbf24" : "#fb7185";
-      roundRect(barX + 1, barY + 1, Math.max(0, (barW - 2) * pt.hp), barH - 2, 4);
-      ctx.fillStyle = hpColor;
-      ctx.fill();
-
-      // Floating holographic ailment badge above the pod
-      const badgeY = y - 24 + Math.sin(state.time * 4 + pod.index) * 2.5;
-      const badgeW = 136;
-      const badgeH = 30;
-      roundRect(pod.x - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 15);
-      ctx.fillStyle = "rgba(7, 17, 34, 0.94)";
-      ctx.fill();
-      ctx.strokeStyle = critical ? "#fb7185" : tr.color;
-      ctx.lineWidth = critical ? 2.5 : 2;
-      ctx.stroke();
-
-      // Icon chip
-      ctx.beginPath();
-      ctx.arc(pod.x - badgeW / 2 + 17, badgeY, 10, 0, Math.PI * 2);
-      ctx.fillStyle = tr.dark;
-      ctx.fill();
-      drawTreatmentSymbol(tr.symbol, pod.x - badgeW / 2 + 17, badgeY, 11, tr.color);
-
-      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
-      ctx.textAlign = "left";
-      ctx.fillStyle = critical ? "#fda4af" : tr.color;
-      ctx.fillText(tr.code, pod.x - badgeW / 2 + 33, badgeY + 3.5);
-    } else {
-      // Empty standby pod readout
-      ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
-      ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(125, 211, 252, 0.35)";
-      ctx.fillText("STANDBY", pod.x, y + 58);
-
-      // Subtle flat pulse line
-      ctx.strokeStyle = "rgba(45, 212, 191, 0.25)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(x + 36, y + 72);
-      ctx.lineTo(x + pod.w - 36, y + 72);
-      ctx.stroke();
-
-      ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = "rgba(126, 163, 196, 0.45)";
-      ctx.fillText("READY FOR CREW", pod.x, y + pod.h - 14);
+    // Bespoke machinery visual inside each upper station
+    const cy = y + 57;
+    if (st.id === "power") {
+      drawPowerStationVisual(st, st.x, cy, state.time, critical);
+    } else if (st.id === "reactor") {
+      drawReactorStationVisual(st, st.x, cy, state.time, critical);
+    } else if (st.id === "oxygen") {
+      drawOxygenStationVisual(st, st.x, cy, state.time, critical);
     }
 
-    // Brief flash overlay on interact/damage
-    if (pod.flash > 0) {
+    // Station footer readout & integrity bar
+    ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "left";
+    ctx.fillStyle = st.faulted ? (critical ? "#fda4af" : st.color) : "#94a3b8";
+    ctx.fillText(st.faulted ? (critical ? "CRITICAL" : "FAULT!") : "NOMINAL", x + 16, y + st.h - 14);
+
+    const barX = x + 76;
+    const barY = y + st.h - 22;
+    const barW = st.w - 92;
+    const barH = 10;
+    roundRect(barX, barY, barW, barH, 5);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
+    ctx.fill();
+
+    const hpColor = !st.faulted ? st.color : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
+    roundRect(barX + 1, barY + 1, Math.max(0, (barW - 2) * st.hp), barH - 2, 4);
+    ctx.fillStyle = hpColor;
+    ctx.fill();
+
+    // Floating holographic alert badge above faulted stations
+    if (st.faulted) {
+      const badgeY = y - 24 + Math.sin(state.time * 4.5 + st.index) * 2.5;
+      const badgeW = 132;
+      const badgeH = 28;
+      roundRect(st.x - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 14);
+      ctx.fillStyle = "rgba(6, 12, 24, 0.94)";
+      ctx.fill();
+      ctx.strokeStyle = critical ? "#fb7185" : st.color;
+      ctx.lineWidth = critical ? 2.4 : 1.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(st.x - badgeW / 2 + 16, badgeY, 9.5, 0, Math.PI * 2);
+      ctx.fillStyle = st.dark;
+      ctx.fill();
+      drawTreatmentSymbol(st.symbol, st.x - badgeW / 2 + 16, badgeY, 10, critical ? "#fb7185" : st.color);
+
+      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "left";
+      ctx.fillStyle = critical ? "#fda4af" : st.color;
+      ctx.fillText(`FIX [${st.hotkey}/E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
+    }
+
+    // Brief flash overlay on repair / fault trigger
+    if (st.flash > 0) {
       ctx.save();
-      ctx.globalAlpha = Math.min(0.32, pod.flash * 0.65);
-      roundRect(x, y, pod.w, pod.h, 16);
-      ctx.fillStyle = pod.flashColor;
+      ctx.globalAlpha = Math.min(0.32, st.flash * 0.65);
+      roundRect(x, y, st.w, st.h, 14);
+      ctx.fillStyle = st.flashColor;
       ctx.fill();
       ctx.restore();
     }
@@ -3243,8 +3324,104 @@
     ctx.restore();
   }
 
+  function drawLowerStationVisual(st, vx, vy, t, alert) {
+    if (st.id === "lifesupport") {
+      // Bio-Medical ECG pulse screen + glowing emerald cross + filter vial
+      roundRect(vx, vy, 50, 38, 6);
+      ctx.fillStyle = "#03120d";
+      ctx.fill();
+      ctx.strokeStyle = alert ? "#fb7185" : st.color;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Scrolling heartbeat wave
+      ctx.save();
+      ctx.strokeStyle = alert ? "#fb7185" : "#34d399";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 4; i <= 46; i += 2.5) {
+        const ph = (i / 46) * Math.PI * 2 + t * 5;
+        const yOff = Math.abs(Math.sin(ph)) > 0.85 ? -8 * Math.sign(Math.sin(ph * 2)) : Math.sin(ph) * 2;
+        if (i === 4) ctx.moveTo(vx + i, vy + 19 + yOff);
+        else ctx.lineTo(vx + i, vy + 19 + yOff);
+      }
+      ctx.stroke();
+      ctx.restore();
+
+      // Tiny emerald cross badge corner
+      drawTreatmentSymbol("cross", vx + 40, vy + 9, 7.5, "#6ee7b7");
+    } else if (st.id === "navigation") {
+      // Holographic spinning star-map globe + orbiting waypoint dot
+      const gx = vx + 25;
+      const gy = vy + 19;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(gx, gy, 17, 0, Math.PI * 2);
+      ctx.fillStyle = "#0f0722";
+      ctx.fill();
+      ctx.strokeStyle = alert ? "#fb7185" : st.color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Latitude / rotating longitude ellipses
+      ctx.strokeStyle = "rgba(167, 139, 250, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, 16, 6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, Math.max(2, Math.abs(Math.sin(t * 1.4)) * 15), 16, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Orbiting waypoint beacon
+      const wx = gx + Math.cos(t * 2.3) * 12;
+      const wy = gy + Math.sin(t * 2.3) * 5;
+      ctx.fillStyle = "#e9d5ff";
+      ctx.beginPath();
+      ctx.arc(wx, wy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (st.id === "comms") {
+      // Miniature subspace dish + expanding animated signal wave arcs + equalizer bars
+      roundRect(vx, vy, 50, 38, 6);
+      ctx.fillStyle = "#140610";
+      ctx.fill();
+      ctx.strokeStyle = alert ? "#fb7185" : st.color;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Dish arc
+      ctx.strokeStyle = "#f9a8d4";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(vx + 12, vy + 24, 9, -Math.PI * 0.65, Math.PI * 0.12);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(vx + 14, vy + 22, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = "#fbcfe8";
+      ctx.fill();
+
+      // Expanding signal arcs
+      for (let i = 0; i < 3; i++) {
+        const phase = ((t * 1.8 + i * 0.33) % 1);
+        ctx.strokeStyle = `rgba(244, 114, 182, ${(1 - phase).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(vx + 14, vy + 22, 6 + phase * 18, -Math.PI * 0.52, Math.PI * 0.08);
+        ctx.stroke();
+      }
+
+      // Spectrum bars
+      for (let b = 0; b < 3; b++) {
+        const bh = 6 + Math.abs(Math.sin(t * (4 + b) + b)) * 16;
+        ctx.fillStyle = alert ? "#fb7185" : "#f472b6";
+        ctx.fillRect(vx + 34 + b * 4.5, vy + 33 - bh, 3, bh);
+      }
+    }
+  }
+
   function drawSupplyDeck(nearest) {
-    // Lower dark brushed-steel console base
+    // Lower dark brushed-steel engineering deck housing 3 lower repair stations
     const deckGrad = ctx.createLinearGradient(0, 452, 0, HEIGHT);
     deckGrad.addColorStop(0, "#122036");
     deckGrad.addColorStop(0.18, "#0b1424");
@@ -3252,104 +3429,181 @@
     ctx.fillStyle = deckGrad;
     ctx.fillRect(0, 452, WIDTH, HEIGHT - 452);
 
-    // Metallic bevel & glowing cyan seam rail
     ctx.fillStyle = "#223652";
     ctx.fillRect(0, 452, WIDTH, 2);
     ctx.fillStyle = "rgba(56, 189, 248, 0.42)";
     ctx.fillRect(22, 454, WIDTH - 44, 1.5);
 
-    // Subtle console panel seam dividers & rivets
-    for (const dx of [128, 336, 564, 768]) {
+    // Subtle console dividers & rivets
+    for (const dx of [94, 324, 576, 806]) {
       ctx.fillStyle = "rgba(2, 6, 14, 0.85)";
       ctx.fillRect(dx, 456, 2, HEIGHT - 458);
-      drawRivet(ctx, dx - 6, 464, 1.2);
-      drawRivet(ctx, dx + 8, 464, 1.2);
-      drawRivet(ctx, dx - 6, HEIGHT - 9, 1.2);
-      drawRivet(ctx, dx + 8, HEIGHT - 9, 1.2);
+      drawRivet(ctx, dx - 5, 464, 1.1);
+      drawRivet(ctx, dx + 7, 464, 1.1);
+      drawRivet(ctx, dx - 5, HEIGHT - 9, 1.1);
+      drawRivet(ctx, dx + 7, HEIGHT - 9, 1.1);
     }
 
-    // Left deck badge
-    ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+    // Left compact key legend
+    ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
-    ctx.fillText("SUPPLY DECK", 20, 486);
-    ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "rgba(126, 163, 196, 0.65)";
-    ctx.fillText("PRESS 1 / 2 / 3", 20, 502);
-    ctx.fillText("OR CLICK STATION", 20, 515);
+    ctx.fillStyle = "rgba(125, 211, 252, 0.78)";
+    ctx.fillText("STATIONS", 14, 480);
+    ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "rgba(126, 163, 196, 0.72)";
+    ctx.fillText("KEYS 1 - 6", 14, 496);
+    ctx.fillText("E / SPACE", 14, 509);
+    ctx.fillText("OR CLICK", 14, 522);
 
-    // 3 futuristic supply dispensers
-    for (const tr of TREATMENTS) {
-      const w = 172;
-      const h = 64;
-      const x = tr.x - w / 2;
-      const y = tr.y - h / 2;
-      const isHeld = state.doctor.held === tr.id;
-      const isNear = nearest && nearest.type === "dispenser" && nearest.item.id === tr.id;
-      const isHover = state.hoverTarget === `tr-${tr.id}`;
+    // 3 bespoke Lower Repair Stations: Life Support, Navigation, Communications
+    for (const st of state.pods) {
+      if (st.row !== "lower") continue;
 
-      roundRect(x, y, w, h, 10);
-      ctx.fillStyle = isHeld ? tr.dark : "#0b1a30";
-      ctx.fill();
-      ctx.strokeStyle = isHeld || isNear || isHover ? tr.color : "rgba(56, 189, 248, 0.3)";
-      ctx.lineWidth = isHeld || isNear || isHover ? 2.6 : 1.5;
-      ctx.stroke();
+      const x = st.x - st.w / 2;
+      const y = st.y - st.h / 2;
+      const critical = st.faulted && st.hp < 0.3;
+      const isNear = nearest && nearest.item.id === st.id;
+      const isHover = state.hoverTarget === `station-${st.id}`;
 
-      // Glow strip on top
-      roundRect(x + 12, y - 3, w - 24, 6, 3);
-      ctx.fillStyle = isHeld || isHover ? tr.color : tr.glow;
-      ctx.fill();
-
-      // Icon orb
+      // Floor interact ring on the corridor just above the lower station
+      const ringPulse = 0.5 + 0.5 * Math.sin(state.time * (critical ? 14 : 4.5));
+      ctx.save();
+      ctx.strokeStyle = isNear || isHover
+        ? "#f0f9ff"
+        : critical
+          ? `rgba(251, 113, 133, ${(0.45 + ringPulse * 0.45).toFixed(3)})`
+          : st.faulted
+            ? st.glow
+            : "rgba(125, 211, 252, 0.18)";
+      ctx.lineWidth = isNear || isHover ? 2.4 : st.faulted ? 1.9 : 1.2;
       ctx.beginPath();
-      ctx.arc(x + 32, tr.y, 17, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(4, 10, 22, 0.85)";
-      ctx.fill();
-      ctx.strokeStyle = tr.color;
-      ctx.lineWidth = 2;
+      ctx.ellipse(st.x, st.interactY + 4, 40, 10, 0, 0, Math.PI * 2);
       ctx.stroke();
-      drawTreatmentSymbol(tr.symbol, x + 32, tr.y, 16, tr.color);
+      ctx.restore();
 
-      // Text labels
+      // Station housing card
+      roundRect(x, y, st.w, st.h, 10);
+      ctx.fillStyle = st.faulted ? st.dark : "#091324";
+      ctx.fill();
+      ctx.strokeStyle = st.flash > 0
+        ? st.flashColor
+        : critical
+          ? "#fb7185"
+          : isNear || isHover
+            ? "#f0f9ff"
+            : st.faulted
+              ? st.color
+              : "rgba(148, 163, 184, 0.32)";
+      ctx.lineWidth = isNear || isHover || st.faulted || st.flash > 0 ? 2.4 : 1.5;
+      ctx.stroke();
+
+      // Top colored LED rail
+      roundRect(x + 14, y - 2, st.w - 28, 4.5, 2.2);
+      ctx.fillStyle = critical ? "#fb7185" : st.color;
+      ctx.fill();
+
+      // Unique station hardware visual
+      drawLowerStationVisual(st, x + 10, y + 17, state.time, critical);
+
+      // Station title, subsystem subtitle & integrity bar
       ctx.textAlign = "left";
-      ctx.font = '700 13px "Cascadia Code", Consolas, monospace';
+      ctx.font = st.label.length > 12
+        ? '700 9.2px "Cascadia Code", Consolas, monospace'
+        : '700 10.5px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#f0f9ff";
-      ctx.fillText(tr.code, x + 58, tr.y - 3);
+      ctx.fillText(st.label, x + 68, y + 24);
 
-      ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = tr.color;
-      ctx.fillText(tr.ailment, x + 58, tr.y + 13);
+      ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = critical ? "#fda4af" : st.color;
+      ctx.fillText(st.faulted ? (critical ? "CRITICAL FAULT" : "NEEDS REPAIR") : st.subsystem, x + 68, y + 38);
+
+      // Mini integrity bar
+      const bx = x + 68;
+      const by = y + 48;
+      const bw = st.w - 82;
+      roundRect(bx, by, bw, 8, 4);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+      ctx.fill();
+      roundRect(bx + 1, by + 1, Math.max(0, (bw - 2) * st.hp), 6, 3);
+      ctx.fillStyle = !st.faulted ? st.color : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
+      ctx.fill();
 
       // Hotkey pill
-      roundRect(x + w - 26, y + 7, 19, 17, 4);
-      ctx.fillStyle = "rgba(56, 189, 248, 0.14)";
+      roundRect(x + st.w - 23, y + 7, 16, 15, 3.5);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.1)";
       ctx.fill();
-      ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
+      ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "center";
       ctx.fillStyle = "#e2f1ff";
-      ctx.fillText(tr.hotkey, x + w - 16.5, y + 19);
+      ctx.fillText(st.hotkey, x + st.w - 15, y + 18);
+
+      // Alert pill above faulted lower station
+      if (st.faulted) {
+        const ay = y - 13 + Math.sin(state.time * 5 + st.index) * 1.8;
+        roundRect(st.x - 42, ay - 9, 84, 18, 9);
+        ctx.fillStyle = "rgba(6, 12, 24, 0.94)";
+        ctx.fill();
+        ctx.strokeStyle = critical ? "#fb7185" : st.color;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = critical ? "#fda4af" : st.color;
+        ctx.fillText(`FIX [${st.hotkey}/E]`, st.x, ay + 3);
+      }
+
+      if (st.flash > 0) {
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.32, st.flash * 0.65);
+        roundRect(x, y, st.w, st.h, 10);
+        ctx.fillStyle = st.flashColor;
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
-    // Eject / Clear pad
-    const ex = EJECT_PAD.x - EJECT_PAD.w / 2;
-    const ey = EJECT_PAD.y - EJECT_PAD.h / 2;
-    const eNear = nearest && nearest.type === "eject";
-    const eHover = state.hoverTarget === "eject";
-
-    roundRect(ex, ey, EJECT_PAD.w, EJECT_PAD.h, 8);
-    ctx.fillStyle = state.doctor.held ? "rgba(51, 65, 85, 0.55)" : "rgba(11, 26, 48, 0.7)";
-    ctx.fill();
-    ctx.strokeStyle = eNear || eHover ? "#e2e8f0" : "rgba(148, 163, 184, 0.35)";
-    ctx.lineWidth = eNear || eHover ? 2 : 1.4;
-    ctx.stroke();
-
+    // Right live 6-Station Status Matrix
+    ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "center";
-    ctx.font = '700 11px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = state.doctor.held ? "#f8fafc" : "#64748b";
-    ctx.fillText("CLEAR", EJECT_PAD.x, EJECT_PAD.y - 2);
-    ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillText("[X]", EJECT_PAD.x, EJECT_PAD.y + 13);
+    ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
+    ctx.fillText("SYS STATUS", 853, 474);
+    state.pods.forEach((st, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const sx = 824 + col * 38;
+      const sy = 489 + row * 14;
+      const blink = st.faulted && Math.sin(state.time * 12) > 0;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = st.faulted ? (blink ? "#fb7185" : st.color) : "#34d399";
+      ctx.fill();
+      ctx.font = '600 7.5px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "left";
+      ctx.fillStyle = st.faulted ? st.color : "#7ea3c4";
+      ctx.fillText(st.shortCode, sx + 6, sy + 2.5);
+    });
+  }
+
+  function drawRepairBeams() {
+    for (const beam of state.repairBeams) {
+      const a = clamp(beam.life / beam.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = beam.color;
+      ctx.lineWidth = 4 * a + 1.5;
+      ctx.shadowColor = beam.color;
+      ctx.shadowBlur = 12;
+      ctx.beginPath();
+      ctx.moveTo(beam.x1, beam.y1);
+      const midX = (beam.x1 + beam.x2) / 2 + Math.sin(state.time * 40) * 8;
+      const midY = (beam.y1 + beam.y2) / 2 + Math.cos(state.time * 40) * 6;
+      ctx.quadraticCurveTo(midX, midY, beam.x2, beam.y2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.5 * a;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawTopHUD() {
@@ -3369,10 +3623,10 @@
     ctx.fillStyle = "#f0f9ff";
     ctx.fillText(String(state.score).padStart(5, "0"), 22, 30);
 
-    // Saved
+    // Fixed count
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("SAVED", 122, 14);
+    ctx.fillText("FIXED", 122, 14);
     ctx.font = '700 16px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#34d399";
     ctx.fillText(String(state.saved), 122, 30);
@@ -3403,21 +3657,21 @@
       ctx.fillText("USV AURORA // MED-BAY 04", 450, 22);
     }
 
-    // Held item mini readout
-    const held = getTreatment(state.doctor.held);
+    // Active faults readout
+    const faults = state.pods.reduce((acc, s) => acc + (s.faulted ? 1 : 0), 0);
     ctx.textAlign = "left";
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("EQUIPPED", 580, 14);
-    ctx.font = '700 13px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = held ? held.color : "#475569";
-    ctx.fillText(held ? held.code : "EMPTY", 580, 30);
+    ctx.fillText("FAULTS", 580, 14);
+    ctx.font = '700 14px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = faults >= 3 ? "#fb7185" : faults > 0 ? "#fbbf24" : "#34d399";
+    ctx.fillText(`${faults} / 6`, 580, 30);
 
-    // Crew Integrity / Lives (3 glowing hearts/shields)
+    // Ship Integrity / Lives (3 glowing shields)
     ctx.textAlign = "right";
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("MED INTEGRITY", 878, 14);
+    ctx.fillText("SHIP INTEGRITY", 878, 14);
 
     for (let i = 0; i < state.maxLives; i++) {
       const lx = 868 - i * 24;
@@ -3541,7 +3795,7 @@
 
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#b4cfe8";
-      ctx.fillText("Grab the matching serum and stabilize crew pods before flatline.", 450, cardY + 184);
+      ctx.fillText("Repair all 6 ship stations before systems go offline.", 450, cardY + 184);
 
       drawHoloButton(state.buttons.start, "START SHIFT", state.hoverTarget === "btn-start", "#2dd4bf");
 
@@ -3562,7 +3816,7 @@
     } else if (state.mode === "gameover") {
       ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#fb7185";
-      ctx.fillText("MED-BAY INTEGRITY LOST", 450, cardY + 52);
+      ctx.fillText("SHIP INTEGRITY LOST", 450, cardY + 52);
 
       ctx.font = '800 32px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#f0f9ff";
@@ -3571,7 +3825,7 @@
       // Summary stats grid
       const stats = [
         { label: "FINAL SCORE", value: String(state.score), color: "#f0f9ff" },
-        { label: "CREW SAVED", value: String(state.saved), color: "#34d399" },
+        { label: "SYSTEMS FIXED", value: String(state.saved), color: "#34d399" },
         { label: "BEST COMBO", value: `x${Math.max(1, state.bestCombo)}`, color: "#fbbf24" },
         { label: "HIGH SCORE", value: String(state.highScore), color: "#38bdf8" },
       ];
@@ -3609,15 +3863,17 @@
 
     drawBackground();
 
-    const nearest = state.mode === "playing" ? findNearestInteractable(96) : null;
+    const nearest = state.mode === "playing" ? findNearestInteractable(104) : null;
 
-    for (const pod of state.pods) {
-      const isNear = nearest && nearest.type === "pod" && nearest.item.index === pod.index;
-      drawPod(pod, isNear);
+    for (const st of state.pods) {
+      if (st.row !== "upper") continue;
+      const isNear = nearest && nearest.item.id === st.id;
+      drawPod(st, isNear);
     }
 
     drawDoctor();
     drawSupplyDeck(nearest);
+    drawRepairBeams();
     drawDebugColliders();
     drawParticlesAndFloats();
     drawTopHUD();
