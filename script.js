@@ -10,11 +10,39 @@
   const MAX_DT = 0.05;
 
   const FLOOR_BOUNDS = {
-    minX: 62,
-    maxX: 838,
-    minY: 332,
-    maxY: 432,
+    minX: 43,
+    maxX: 857,
+    minY: 334,
+    maxY: 448,
   };
+
+  // Solid rectangle colliders (AABB) matching rendered walls, pods, machinery, and floor obstacles
+  const SOLID_OBSTACLES = [
+    // Outer bulkhead walls & supply console deck
+    { id: "wall-left", kind: "wall", x: 0, y: 0, w: 26, h: HEIGHT },
+    { id: "wall-right", kind: "wall", x: WIDTH - 26, y: 0, w: 26, h: HEIGHT },
+    { id: "wall-north", kind: "wall", x: 0, y: 0, w: WIDTH, h: 324 },
+    { id: "supply-deck", kind: "wall", x: 0, y: 452, w: WIDTH, h: HEIGHT - 452 },
+
+    // Machinery bays (left bio-coolant reactor & right O2 scrubber/turbine)
+    { id: "machinery-cryo", kind: "machinery", x: 26, y: 174, w: 60, h: 148 },
+    { id: "machinery-o2", kind: "machinery", x: 814, y: 174, w: 60, h: 148 },
+
+    // Control console bases between medical pods
+    { id: "console-left", kind: "machinery", x: 285, y: 168, w: 65, h: 148 },
+    { id: "console-right", kind: "machinery", x: 550, y: 168, w: 65, h: 148 },
+
+    // Medical patient pods (housing footprint)
+    { id: "pod-01", kind: "pod", x: 93, y: 202, w: 184, h: 128 },
+    { id: "pod-02", kind: "pod", x: 358, y: 202, w: 184, h: 128 },
+    { id: "pod-03", kind: "pod", x: 623, y: 202, w: 184, h: 128 },
+
+    // Static floor obstacles: armored junction crates & corner bollards
+    { id: "junction-left", kind: "obstacle", x: 4, y: 344, w: 40, h: 34 },
+    { id: "junction-right", kind: "obstacle", x: 856, y: 344, w: 40, h: 34 },
+    { id: "bollard-left", kind: "obstacle", x: 12, y: 412, w: 24, h: 24 },
+    { id: "bollard-right", kind: "obstacle", x: 864, y: 412, w: 24, h: 24 },
+  ];
 
   const TREATMENTS = [
     {
@@ -71,9 +99,9 @@
   };
 
   const POD_POSITIONS = [
-    { index: 0, label: "POD-01", x: 185, y: 266, w: 184, h: 128, interactY: 340 },
-    { index: 1, label: "POD-02", x: 450, y: 266, w: 184, h: 128, interactY: 340 },
-    { index: 2, label: "POD-03", x: 715, y: 266, w: 184, h: 128, interactY: 340 },
+    { index: 0, label: "POD-01", x: 185, y: 266, w: 184, h: 128, interactY: 342 },
+    { index: 1, label: "POD-02", x: 450, y: 266, w: 184, h: 128, interactY: 342 },
+    { index: 2, label: "POD-03", x: 715, y: 266, w: 184, h: 128, interactY: 342 },
   ];
 
   const CREW_NAMES = [
@@ -214,6 +242,143 @@
   }
 
   // ---------------------------------------------------------------------------
+  // Rectangle-Based (AABB) Sprite Collision Helpers
+  // ---------------------------------------------------------------------------
+  function rectsOverlap(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  function getDoctorCollider(x = state.doctor.x, y = state.doctor.y) {
+    const col = state.doctor.collider;
+    return {
+      x: x + col.offsetX,
+      y: y + col.offsetY,
+      w: col.w,
+      h: col.h,
+    };
+  }
+
+  function findCollidingObstacle(rect) {
+    for (const obs of SOLID_OBSTACLES) {
+      if (rectsOverlap(rect, obs)) return obs;
+    }
+    return null;
+  }
+
+  function moveDoctorWithCollisions(dx, dy) {
+    const doc = state.doctor;
+    const col = doc.collider;
+    let hitObstacle = null;
+
+    // 1. Resolve X-axis independently so diagonal contact slides smoothly along walls
+    if (dx !== 0) {
+      doc.x += dx;
+      const rectX = getDoctorCollider(doc.x, doc.y);
+      for (const obs of SOLID_OBSTACLES) {
+        if (!rectsOverlap(rectX, obs)) continue;
+        if (dx > 0) {
+          doc.x = obs.x - (col.offsetX + col.w);
+        } else {
+          doc.x = obs.x + obs.w - col.offsetX;
+        }
+        rectX.x = doc.x + col.offsetX;
+        doc.vx = 0;
+        hitObstacle = obs.id;
+      }
+    }
+
+    // 2. Resolve Y-axis independently
+    if (dy !== 0) {
+      doc.y += dy;
+      const rectY = getDoctorCollider(doc.x, doc.y);
+      for (const obs of SOLID_OBSTACLES) {
+        if (!rectsOverlap(rectY, obs)) continue;
+        if (dy > 0) {
+          doc.y = obs.y - (col.offsetY + col.h);
+        } else {
+          doc.y = obs.y + obs.h - col.offsetY;
+        }
+        rectY.y = doc.y + col.offsetY;
+        doc.vy = 0;
+        hitObstacle = obs.id;
+      }
+    }
+
+    // 3. Final hard canvas boundary clamp keeping full sprite inside 900x540
+    const minX = Math.max(doc.radiusX, 26 - col.offsetX);
+    const maxX = Math.min(WIDTH - doc.radiusX, WIDTH - 26 - (col.offsetX + col.w));
+    const minY = Math.max(doc.heightTop, 324 - col.offsetY);
+    const maxY = Math.min(HEIGHT - doc.heightBottom, 452 - (col.offsetY + col.h));
+
+    if (doc.x < minX) { doc.x = minX; doc.vx = 0; hitObstacle = hitObstacle || "wall-left"; }
+    if (doc.x > maxX) { doc.x = maxX; doc.vx = 0; hitObstacle = hitObstacle || "wall-right"; }
+    if (doc.y < minY) { doc.y = minY; doc.vy = 0; hitObstacle = hitObstacle || "wall-north"; }
+    if (doc.y > maxY) { doc.y = maxY; doc.vy = 0; hitObstacle = hitObstacle || "supply-deck"; }
+
+    doc.colliding = hitObstacle !== null;
+    doc.lastObstacle = hitObstacle;
+  }
+
+  function nudgePointOutOfObstacles(x, y) {
+    let tx = clamp(x, FLOOR_BOUNDS.minX, FLOOR_BOUNDS.maxX);
+    let ty = clamp(y, FLOOR_BOUNDS.minY, FLOOR_BOUNDS.maxY);
+    const col = state.doctor.collider;
+    const hit = findCollidingObstacle(getDoctorCollider(tx, ty));
+    if (!hit) return { x: tx, y: ty };
+
+    // Push clicked destination cleanly outside the solid obstacle along nearest edge
+    const distLeft = Math.abs(tx + col.offsetX + col.w - hit.x);
+    const distRight = Math.abs(hit.x + hit.w - (tx + col.offsetX));
+    const distTop = Math.abs(ty + col.offsetY + col.h - hit.y);
+    const distBottom = Math.abs(hit.y + hit.h - (ty + col.offsetY));
+    const smallest = Math.min(distLeft, distRight, distTop, distBottom);
+
+    if (smallest === distBottom) ty = hit.y + hit.h - col.offsetY + 2;
+    else if (smallest === distTop) ty = hit.y - (col.offsetY + col.h) - 2;
+    else if (smallest === distRight) tx = hit.x + hit.w - col.offsetX + 2;
+    else tx = hit.x - (col.offsetX + col.w) - 2;
+
+    return {
+      x: clamp(tx, FLOOR_BOUNDS.minX, FLOOR_BOUNDS.maxX),
+      y: clamp(ty, FLOOR_BOUNDS.minY, FLOOR_BOUNDS.maxY),
+    };
+  }
+
+  function drawDebugColliders() {
+    if (!state.showColliders) return;
+    ctx.save();
+    for (const obs of SOLID_OBSTACLES) {
+      const color =
+        obs.kind === "wall"
+          ? "rgba(251, 191, 36, 0.7)"
+          : obs.kind === "pod"
+            ? "rgba(56, 189, 248, 0.78)"
+            : obs.kind === "machinery"
+              ? "rgba(167, 139, 250, 0.78)"
+              : "rgba(244, 63, 94, 0.85)";
+      ctx.fillStyle = color.replace(/0\.\d+\)/, "0.14)");
+      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(obs.x + 0.5, obs.y + 0.5, obs.w - 1, obs.h - 1);
+    }
+
+    const pRect = getDoctorCollider();
+    const hitColor = state.doctor.colliding ? "#fb7185" : "#34d399";
+    ctx.fillStyle = state.doctor.colliding ? "rgba(251, 113, 133, 0.25)" : "rgba(52, 211, 153, 0.22)";
+    ctx.fillRect(pRect.x, pRect.y, pRect.w, pRect.h);
+    ctx.strokeStyle = hitColor;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pRect.x + 0.5, pRect.y + 0.5, pRect.w - 1, pRect.h - 1);
+    ctx.restore();
+  }
+
+  // ---------------------------------------------------------------------------
   // Game State
   // ---------------------------------------------------------------------------
   const stars = Array.from({ length: 82 }, () => ({
@@ -266,6 +431,7 @@
     flashAlpha: 0,
     flashColor: "#38bdf8",
     hoverTarget: null,
+    showColliders: false,
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -284,6 +450,9 @@
       radiusX: 32,
       heightTop: 72,
       heightBottom: 8,
+      collider: { offsetX: -17, offsetY: -10, w: 34, h: 14 },
+      colliding: false,
+      lastObstacle: null,
       animState: "idle", // "idle" | "walk"
       direction: "down", // "left" | "right" | "up" | "down"
       facing: 1,         // -1 left | 1 right
@@ -457,6 +626,8 @@
     state.doctor.held = null;
     state.doctor.autoTarget = null;
     state.doctor.interactFlash = 0;
+    state.doctor.colliding = false;
+    state.doctor.lastObstacle = null;
 
     state.pods.forEach((pod) => {
       pod.patient = null;
@@ -693,6 +864,11 @@
       return;
     }
 
+    if (code === "KeyH") {
+      state.showColliders = !state.showColliders;
+      return;
+    }
+
     if (code === "KeyP" || code === "Escape") {
       togglePause();
       return;
@@ -838,10 +1014,11 @@
       return;
     }
 
-    // Walk to clicked floor position
+    // Walk to clicked floor position (pushed outside solid obstacles)
+    const targetPt = nudgePointOutOfObstacles(pt.x, pt.y);
     state.doctor.autoTarget = {
-      x: clamp(pt.x, FLOOR_BOUNDS.minX, FLOOR_BOUNDS.maxX),
-      y: clamp(pt.y, FLOOR_BOUNDS.minY, FLOOR_BOUNDS.maxY),
+      x: targetPt.x,
+      y: targetPt.y,
       onArrive: null,
     };
   });
@@ -1094,28 +1271,8 @@
     const targetTilt = clamp(doc.vx / doc.speed, -1, 1) * 0.085 + idleSway;
     doc.tilt += (targetTilt - doc.tilt) * (1 - Math.exp(-14 * dt));
 
-    // Apply movement & strictly clamp inside BOTH walkable bay AND canvas bounds
-    const minX = Math.max(FLOOR_BOUNDS.minX, doc.radiusX);
-    const maxX = Math.min(FLOOR_BOUNDS.maxX, WIDTH - doc.radiusX);
-    const minY = Math.max(FLOOR_BOUNDS.minY, doc.heightTop);
-    const maxY = Math.min(FLOOR_BOUNDS.maxY, HEIGHT - doc.heightBottom);
-
-    const nextX = doc.x + doc.vx * dt;
-    const nextY = doc.y + doc.vy * dt;
-
-    if (nextX <= minX || nextX >= maxX) {
-      doc.x = clamp(nextX, minX, maxX);
-      doc.vx = 0;
-    } else {
-      doc.x = nextX;
-    }
-
-    if (nextY <= minY || nextY >= maxY) {
-      doc.y = clamp(nextY, minY, maxY);
-      doc.vy = 0;
-    } else {
-      doc.y = nextY;
-    }
+    // Apply movement using axis-separated rectangle (AABB) collision detection
+    moveDoctorWithCollisions(doc.vx * dt, doc.vy * dt);
 
     // Footstep sync puffs when sin(walkPhase) crosses zero while walking
     const sinNow = Math.sin(doc.walkPhase);
@@ -3461,6 +3618,7 @@
 
     drawDoctor();
     drawSupplyDeck(nearest);
+    drawDebugColliders();
     drawParticlesAndFloats();
     drawTopHUD();
 
@@ -3521,6 +3679,9 @@
       shift: state.shift,
       animState: state.doctor.animState,
       direction: state.doctor.direction,
+      colliding: state.doctor.colliding,
+      lastObstacle: state.doctor.lastObstacle,
+      obstacleCount: SOLID_OBSTACLES.length,
     }),
   };
 
