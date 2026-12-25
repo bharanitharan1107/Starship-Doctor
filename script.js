@@ -10,6 +10,8 @@
   const MAX_DT = 0.05;
   const INTERACTION_RANGE = 88;
   const WRONG_REPAIR_PENALTY = 5; // Exact 5-second penalty for incorrect repair attempts
+  const MISSION_DURATION = 90; // 90-second countdown timer per level
+  const POINTS_PER_REPAIR = 100; // Exact 100 points awarded for each correct repair
 
   // Level 1 teaches a clear two-step repair sequence (Power left -> Oxygen right).
   // Levels 2+ escalate to full 6-system engineering protocols.
@@ -650,7 +652,7 @@
     state.repairOrder = [...seq];
     state.repairOrderIndex = 0;
     state.lastRejectedStation = null;
-    state.missionTimer = protocolIdx === 0 ? 60 : clamp(90 - (protocolIdx - 1) * 8, 60, 90);
+    state.missionTimer = MISSION_DURATION;
 
     state.pods.forEach((st) => {
       st.faulted = false;
@@ -923,11 +925,9 @@
 
   function completeActiveRepair(st) {
     const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
-    const speedBonus = Math.round(st.hp * 90);
+    const earned = POINTS_PER_REPAIR;
     state.combo += 1;
     if (state.combo > state.bestCombo) state.bestCombo = state.combo;
-    const comboBonus = (state.combo - 1) * 35;
-    const earned = 120 + speedBonus + comboBonus;
     state.score += earned;
     state.saved += 1;
 
@@ -1025,7 +1025,7 @@
         "#fb7185",
         14
       );
-      spawnFloat(176, 54, `-${WRONG_REPAIR_PENALTY}s`, "#fb7185", 14);
+      spawnFloat(126, 54, `-${WRONG_REPAIR_PENALTY}s`, "#fb7185", 14);
       if (required) {
         spawnFloat(
           st.x,
@@ -4327,29 +4327,21 @@
 
     ctx.textBaseline = "middle";
 
-    // Score
+    // 1. Score
     ctx.textAlign = "left";
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("SCORE", 18, 14);
+    ctx.fillText("SCORE", 18, 13);
     ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#f0f9ff";
     ctx.fillText(String(state.score).padStart(5, "0"), 18, 30);
 
-    // Fixed count
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("FIXED", 96, 14);
-    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#34d399";
-    ctx.fillText(String(state.saved), 96, 30);
-
-    // Mission countdown timer (flashes crimson on -5s penalty or low time < 15s)
+    // 2. 90-second Countdown Timer (flashes crimson on -5s penalty or <= 15s)
     const lowTime = state.missionTimer <= 15;
     const penPulse = state.penaltyFlash > 0;
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = penPulse ? "#fb7185" : "#7ea3c4";
-    ctx.fillText(penPulse ? "PENALTY -5s" : "TIME", 160, 14);
+    ctx.fillText(penPulse ? "PENALTY -5s" : "TIME", 94, 13);
     ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = penPulse
       ? "#fda4af"
@@ -4358,37 +4350,47 @@
         : lowTime
           ? "#fbbf24"
           : "#38bdf8";
-    ctx.fillText(`${state.missionTimer.toFixed(1)}s`, 160, 30);
+    ctx.fillText(`${state.missionTimer.toFixed(1)}s`, 94, 30);
 
-    // Dynamic Repair Order Sequence Bar (2 wide steps on Level 1, 6 compact steps on Levels 2+)
+    // 3. Level Number
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "#7ea3c4";
+    ctx.fillText("LEVEL", 178, 13);
+    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = "#fbbf24";
+    ctx.fillText(String(state.ordersCompleted + 1).padStart(2, "0"), 178, 30);
+
+    // Center Repair Order Sequence Pills (2 wide steps on Level 1, 6 compact steps on Levels 2+)
     const required = getNextRequiredStation();
     const total = state.repairOrder.length;
+    const doneCount = Math.min(state.repairOrderIndex, total);
+    const progressPct = total > 0 ? doneCount / total : 0;
     const isTwoStep = total === 2;
     const chipW = isTwoStep ? 96 : 42;
     const chipGap = isTwoStep ? 24 : 8;
     const barTotalW = total * chipW + (total - 1) * chipGap;
-    const seqStartX = Math.round(418 - barTotalW / 2);
+    const seqStartX = Math.round(414 - barTotalW / 2);
 
     ctx.textAlign = "center";
     ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = required ? required.color : "#34d399";
     ctx.fillText(
       required
-        ? `LVL ${state.ordersCompleted + 1}  •  NEXT: ${required.label} (${state.repairOrderIndex + 1}/${total})`
+        ? `NEXT: ${required.label} (${doneCount + 1}/${total})`
         : "REPAIR ORDER COMPLETE",
       seqStartX + barTotalW / 2,
-      11
+      10
     );
 
     state.repairOrder.forEach((sid, idx) => {
       const s = getStation(sid);
       if (!s) return;
       const cx = seqStartX + idx * (chipW + chipGap);
-      const cy = 20;
+      const cy = 18;
       const done = idx < state.repairOrderIndex;
       const active = idx === state.repairOrderIndex;
 
-      roundRect(cx, cy, chipW, 18, 5);
+      roundRect(cx, cy, chipW, 17, 5);
       ctx.fillStyle = done
         ? "rgba(52, 211, 153, 0.2)"
         : active
@@ -4408,28 +4410,43 @@
         : done
           ? `✓${s.shortCode}`
           : s.shortCode;
-      ctx.fillText(chipText, cx + chipW / 2, cy + 9.5);
+      ctx.fillText(chipText, cx + chipW / 2, cy + 9);
 
       if (idx < total - 1) {
         ctx.fillStyle = done ? "#34d399" : "rgba(126, 163, 196, 0.45)";
-        ctx.fillText("›", cx + chipW + chipGap / 2, cy + 9.5);
+        ctx.fillText("›", cx + chipW + chipGap / 2, cy + 9);
       }
     });
 
-    // Step progress counter
+    // Razor-sharp mini repair progress fill bar directly under the sequence chips
+    const pbarX = seqStartX;
+    const pbarY = 38;
+    roundRect(pbarX, pbarY, barTotalW, 3.5, 2);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    ctx.fill();
+    if (progressPct > 0) {
+      const pGrad = ctx.createLinearGradient(pbarX, 0, pbarX + barTotalW, 0);
+      pGrad.addColorStop(0, "#38bdf8");
+      pGrad.addColorStop(1, "#34d399");
+      roundRect(pbarX, pbarY, Math.max(4, barTotalW * progressPct), 3.5, 2);
+      ctx.fillStyle = pGrad;
+      ctx.fill();
+    }
+
+    // 4. Repair Progress Counter (fraction + %)
     ctx.textAlign = "left";
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText(`LVL ${state.ordersCompleted + 1}`, 590, 14);
+    ctx.fillText("REPAIR PROGRESS", 584, 13);
     ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = required ? required.color : "#34d399";
-    ctx.fillText(`${Math.min(state.repairOrderIndex + 1, total)} / ${total}`, 590, 30);
+    ctx.fillStyle = doneCount === total ? "#34d399" : required ? required.color : "#38bdf8";
+    ctx.fillText(`${doneCount}/${total} (${Math.round(progressPct * 100)}%)`, 584, 30);
 
     // Ship Integrity / Lives (3 glowing shields)
     ctx.textAlign = "right";
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+    ctx.font = '600 9.5px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("SHIP INTEGRITY", 878, 14);
+    ctx.fillText("INTEGRITY", 878, 13);
 
     for (let i = 0; i < state.maxLives; i++) {
       const lx = 868 - i * 24;
@@ -5106,6 +5123,8 @@
       ordersCompleted: state.ordersCompleted,
       level: state.ordersCompleted + 1,
       wrongRepairs: state.wrongRepairs,
+      missionDuration: MISSION_DURATION,
+      pointsPerRepair: POINTS_PER_REPAIR,
       penaltySeconds: WRONG_REPAIR_PENALTY,
       penaltyTimeTotal: state.penaltyTimeTotal,
       missionTimer: Number(state.missionTimer.toFixed(1)),
