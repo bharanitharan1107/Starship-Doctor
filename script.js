@@ -278,9 +278,16 @@
       y: 386,
       vx: 0,
       vy: 0,
-      speed: 315,
+      speed: 320,
+      accel: 16,
+      decel: 18,
+      radiusX: 28,
+      heightTop: 72,
+      heightBottom: 8,
       facing: 1,
+      tilt: 0,
       walkPhase: 0,
+      trailTimer: 0,
       held: null,
       autoTarget: null, // { x, y, onArrive }
       interactFlash: 0,
@@ -421,6 +428,9 @@
     state.doctor.y = 386;
     state.doctor.vx = 0;
     state.doctor.vy = 0;
+    state.doctor.facing = 1;
+    state.doctor.tilt = 0;
+    state.doctor.trailTimer = 0;
     state.doctor.held = null;
     state.doctor.autoTarget = null;
     state.doctor.interactFlash = 0;
@@ -503,7 +513,7 @@
     state.doctor.held = treatment.id;
     state.doctor.interactFlash = 0.25;
     spawnParticles(treatment.x, treatment.y - 26, treatment.color, 12, 95);
-    spawnFloat(state.doctor.x, state.doctor.y - 48, treatment.code, treatment.color, 13);
+    spawnFloat(state.doctor.x, state.doctor.y - 82, treatment.code, treatment.color, 13);
     AudioFX.pickup();
   }
 
@@ -512,7 +522,7 @@
     state.doctor.held = null;
     state.doctor.interactFlash = 0.2;
     spawnParticles(EJECT_PAD.x, EJECT_PAD.y - 18, "#94a3b8", 8, 70);
-    spawnFloat(state.doctor.x, state.doctor.y - 48, "CLEARED", "#cbd5e1", 12);
+    spawnFloat(state.doctor.x, state.doctor.y - 82, "CLEARED", "#cbd5e1", 12);
     AudioFX.clear();
   }
 
@@ -927,7 +937,7 @@
       return;
     }
 
-    // Doctor movement (WASD / Arrow keys OR click-to-move autoTarget)
+    // Doctor movement (smooth acceleration/deceleration with WASD / Arrow keys OR click-to-move)
     const doc = state.doctor;
     if (doc.interactFlash > 0) doc.interactFlash = Math.max(0, doc.interactFlash - dt);
 
@@ -938,12 +948,16 @@
     if (state.keys.has("KeyW") || state.keys.has("ArrowUp")) my -= 1;
     if (state.keys.has("KeyS") || state.keys.has("ArrowDown")) my += 1;
 
+    let targetVx = 0;
+    let targetVy = 0;
+    let blendRate = doc.decel;
+
     if (mx !== 0 || my !== 0) {
       const len = Math.hypot(mx, my);
-      doc.vx = (mx / len) * doc.speed;
-      doc.vy = (my / len) * doc.speed;
+      targetVx = (mx / len) * doc.speed;
+      targetVy = (my / len) * doc.speed;
+      blendRate = doc.accel;
       if (mx !== 0) doc.facing = mx > 0 ? 1 : -1;
-      doc.walkPhase += dt * 11;
     } else if (doc.autoTarget) {
       const dx = doc.autoTarget.x - doc.x;
       const dy = doc.autoTarget.y - doc.y;
@@ -957,20 +971,73 @@
         doc.autoTarget = null;
         if (cb) cb();
       } else {
-        const move = Math.min(dist, doc.speed * 1.15 * dt);
-        doc.vx = (dx / dist) * (move / dt);
-        doc.vy = (dy / dist) * (move / dt);
+        const desiredSpeed = Math.min(doc.speed * 1.12, dist * 10);
+        targetVx = (dx / dist) * desiredSpeed;
+        targetVy = (dy / dist) * desiredSpeed;
+        blendRate = doc.accel * 1.1;
         if (Math.abs(dx) > 2) doc.facing = dx > 0 ? 1 : -1;
-        doc.walkPhase += dt * 11;
       }
-    } else {
-      doc.vx *= Math.pow(0.001, dt);
-      doc.vy *= Math.pow(0.001, dt);
-      doc.walkPhase += dt * 2.2;
     }
 
-    doc.x = clamp(doc.x + doc.vx * dt, FLOOR_BOUNDS.minX, FLOOR_BOUNDS.maxX);
-    doc.y = clamp(doc.y + doc.vy * dt, FLOOR_BOUNDS.minY, FLOOR_BOUNDS.maxY);
+    // Frame-rate independent smooth exponential velocity interpolation
+    const alpha = 1 - Math.exp(-blendRate * dt);
+    doc.vx += (targetVx - doc.vx) * alpha;
+    doc.vy += (targetVy - doc.vy) * alpha;
+
+    // Snap tiny residual velocity to zero when idle
+    if (Math.abs(doc.vx) < 0.8 && targetVx === 0) doc.vx = 0;
+    if (Math.abs(doc.vy) < 0.8 && targetVy === 0) doc.vy = 0;
+
+    // Compute dynamic walk cycle & body lean proportional to actual speed
+    const currentSpeed = Math.hypot(doc.vx, doc.vy);
+    const speedRatio = clamp(currentSpeed / doc.speed, 0, 1.2);
+    doc.walkPhase += dt * (2.2 + speedRatio * 10.2);
+
+    const targetTilt = clamp(doc.vx / doc.speed, -1, 1) * 0.09;
+    doc.tilt += (targetTilt - doc.tilt) * (1 - Math.exp(-14 * dt));
+
+    // Apply movement & strictly clamp inside BOTH walkable bay AND canvas bounds
+    const minX = Math.max(FLOOR_BOUNDS.minX, doc.radiusX);
+    const maxX = Math.min(FLOOR_BOUNDS.maxX, WIDTH - doc.radiusX);
+    const minY = Math.max(FLOOR_BOUNDS.minY, doc.heightTop);
+    const maxY = Math.min(FLOOR_BOUNDS.maxY, HEIGHT - doc.heightBottom);
+
+    const nextX = doc.x + doc.vx * dt;
+    const nextY = doc.y + doc.vy * dt;
+
+    if (nextX <= minX || nextX >= maxX) {
+      doc.x = clamp(nextX, minX, maxX);
+      doc.vx = 0;
+    } else {
+      doc.x = nextX;
+    }
+
+    if (nextY <= minY || nextY >= maxY) {
+      doc.y = clamp(nextY, minY, maxY);
+      doc.vy = 0;
+    } else {
+      doc.y = nextY;
+    }
+
+    // Subtle low-G suit thruster puffs while moving quickly
+    if (currentSpeed > 65) {
+      doc.trailTimer -= dt;
+      if (doc.trailTimer <= 0) {
+        doc.trailTimer = 0.065;
+        state.particles.push({
+          x: doc.x - doc.facing * 12 + rand(-3, 3),
+          y: doc.y - 6 + rand(-2, 2),
+          vx: -doc.vx * 0.14 + rand(-12, 12),
+          vy: rand(-18, 8),
+          life: 0.28,
+          maxLife: 0.28,
+          r: rand(1.8, 3.2),
+          color: doc.held ? getTreatment(doc.held).color : "#7dd3fc",
+        });
+      }
+    } else {
+      doc.trailTimer = 0;
+    }
 
     // Patient spawning cadence scales smoothly with shift level
     const activeCount = state.pods.reduce((acc, p) => acc + (p.patient ? 1 : 0), 0);
@@ -2323,9 +2390,17 @@
 
   function drawDoctor() {
     const doc = state.doctor;
-    const moving = Math.hypot(doc.vx, doc.vy) > 15;
-    const bob = moving ? Math.abs(Math.sin(doc.walkPhase)) * -4.5 : Math.sin(doc.walkPhase) * -1.4;
+    const speed = Math.hypot(doc.vx, doc.vy);
+    const speedRatio = clamp(speed / doc.speed, 0, 1);
+    const moving = speed > 18;
+    const bob = moving
+      ? Math.abs(Math.sin(doc.walkPhase)) * (-4.5 * speedRatio - 0.8)
+      : Math.sin(doc.walkPhase) * -1.8;
+    const stride = moving ? Math.sin(doc.walkPhase) * (6.2 * speedRatio) : 0;
+    const armSwing = moving ? Math.sin(doc.walkPhase) * 3.8 * speedRatio : 0;
     const held = getTreatment(doc.held);
+    const emergency = hasCriticalPatient();
+    const f = doc.facing;
 
     // Click-to-move destination indicator
     if (doc.autoTarget && state.mode === "playing") {
@@ -2339,91 +2414,309 @@
       ctx.restore();
     }
 
-    // Soft hover shadow under doctor
-    ctx.fillStyle = "rgba(0, 0, 0, 0.42)";
+    // Contact shadow & magnetic-boot floor ring
+    ctx.fillStyle = "rgba(0, 0, 0, 0.52)";
     ctx.beginPath();
-    ctx.ellipse(doc.x, doc.y + 4, 22, 7.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(doc.x, doc.y + 4, 24, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle cyan thruster/hover ring under boots
-    ctx.strokeStyle = held ? held.glow : "rgba(56, 189, 248, 0.4)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = held
+      ? held.glow
+      : emergency
+        ? "rgba(251, 113, 133, 0.45)"
+        : "rgba(56, 189, 248, 0.42)";
+    ctx.lineWidth = moving ? 2.2 : 1.6;
     ctx.beginPath();
-    ctx.ellipse(doc.x, doc.y + 4, 18, 5.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(doc.x, doc.y + 4, 19 + speedRatio * 2, 5.8, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Subtle interactive flash aura when picking up or treating
+    if (doc.interactFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = doc.interactFlash * 0.9;
+      ctx.strokeStyle = held ? held.color : "#34d399";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(doc.x, doc.y + 4, 28 + (1 - doc.interactFlash) * 18, 9 + (1 - doc.interactFlash) * 5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(doc.x, doc.y + bob);
+    ctx.rotate(doc.tilt);
 
-    // Med-pack behind shoulders
-    roundRect(-16 * doc.facing - 6, -34, 12, 22, 4);
-    ctx.fillStyle = "#1e3a5f";
+    // -----------------------------------------------------------------------
+    // 1. PLSS Astronaut Life-Support Med-Backpack (drawn behind torso)
+    // -----------------------------------------------------------------------
+    const packX = f > 0 ? -21 : 5;
+    roundRect(packX, -41, 16, 28, 5);
+    const packGrad = ctx.createLinearGradient(packX, -41, packX + 16, -41);
+    packGrad.addColorStop(0, "#1d2f49");
+    packGrad.addColorStop(0.55, "#2f4769");
+    packGrad.addColorStop(1, "#122036");
+    ctx.fillStyle = packGrad;
     ctx.fill();
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.55)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Legs / boots
-    const stride = moving ? Math.sin(doc.walkPhase) * 5 : 0;
-    roundRect(-10 + stride, -12, 8, 14, 4);
-    ctx.fillStyle = "#1b3352";
-    ctx.fill();
-    roundRect(2 - stride, -12, 8, 14, 4);
-    ctx.fill();
+    // Twin mini O2 tank ridge & medical pack LED
+    ctx.fillStyle = "#0b1424";
+    ctx.fillRect(packX + 3, -38, 10, 8);
+    ctx.fillStyle = held ? held.color : emergency ? "#fb7185" : "#2dd4bf";
+    ctx.fillRect(packX + 5, -36, 6, 4);
 
-    // White futuristic medical coat / suit torso
-    roundRect(-15, -36, 30, 28, 10);
-    const suitGrad = ctx.createLinearGradient(-15, -36, 15, -8);
-    suitGrad.addColorStop(0, "#f0f9ff");
-    suitGrad.addColorStop(1, "#bdd7ef");
+    // Thruster nozzle & subtle exhaust glow when moving
+    const thrX = packX + 8;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(thrX - 4, -14, 8, 4);
+    if (moving) {
+      const flare = 5 + Math.sin(state.time * 36) * 2.5 + speedRatio * 4;
+      const tGrad = ctx.createLinearGradient(thrX, -10, thrX, -10 + flare);
+      tGrad.addColorStop(0, "rgba(186, 230, 253, 0.9)");
+      tGrad.addColorStop(0.5, "rgba(56, 189, 248, 0.55)");
+      tGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.moveTo(thrX - 3.5, -10);
+      ctx.lineTo(thrX + 3.5, -10);
+      ctx.lineTo(thrX, -10 + flare);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. Back Arm (subtle counter-swing)
+    // -----------------------------------------------------------------------
+    ctx.save();
+    ctx.translate(-12 * f, -32);
+    ctx.rotate((-armSwing * 0.08 - 0.12) * f);
+    roundRect(-4.5, 0, 9, 17, 4.5);
+    ctx.fillStyle = "#c8ddf0";
+    ctx.fill();
+    ctx.strokeStyle = "#3b5878";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Cuff ring + insulated glove
+    ctx.fillStyle = "#0d9488";
+    ctx.fillRect(-4.5, 11, 9, 3);
+    ctx.beginPath();
+    ctx.arc(0, 18, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#1e324d";
+    ctx.fill();
+    ctx.restore();
+
+    // -----------------------------------------------------------------------
+    // 3. Articulated Spacesuit Legs & Magnetized Astronaut Boots
+    // -----------------------------------------------------------------------
+    const legs = [
+      { ox: -6.5, s: stride, shade: "#bcd3e8" },
+      { ox: 6.5, s: -stride, shade: "#dbeeff" },
+    ];
+    for (const leg of legs) {
+      const lx = leg.ox + leg.s * 0.65;
+      const lift = moving ? Math.max(0, -leg.s * 0.32 * f) : 0;
+      roundRect(lx - 5.2, -16 - lift, 10.4, 15, 4);
+      ctx.fillStyle = leg.shade;
+      ctx.fill();
+      ctx.strokeStyle = "#3a5778";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Knee reinforcement pad
+      roundRect(lx - 4, -12 - lift, 8, 4, 1.5);
+      ctx.fillStyle = "#1e3450";
+      ctx.fill();
+
+      // Chunky magnetized astronaut boot
+      roundRect(lx - 5.8 + f * 1.4, -4 - lift, 12.6, 7.5, 3);
+      ctx.fillStyle = "#17273e";
+      ctx.fill();
+      ctx.strokeStyle = "#486588";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Glowing sole strip
+      ctx.fillStyle = held ? held.color : "#38bdf8";
+      ctx.fillRect(lx - 4 + f * 1.4, 1.5 - lift, 9, 1.8);
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. Astronaut Doctor Torso (EVA Suit + Medical Cross Emblem + Utility Belt)
+    // -----------------------------------------------------------------------
+    roundRect(-15, -40, 30, 26, 9);
+    const suitGrad = ctx.createLinearGradient(-15, -40, 15, -14);
+    suitGrad.addColorStop(0, "#f8fcff");
+    suitGrad.addColorStop(0.6, "#d9ecfa");
+    suitGrad.addColorStop(1, "#9cbdd9");
     ctx.fillStyle = suitGrad;
     ctx.fill();
-    ctx.strokeStyle = "#38bdf8";
+    ctx.strokeStyle = "#3d628a";
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Teal medical stripe & tiny cross emblem on coat
+    // Shoulder armor trims (teal medical branch insignia)
     ctx.fillStyle = "#0d9488";
-    ctx.fillRect(-3, -34, 6, 24);
-    drawTreatmentSymbol("cross", 8 * doc.facing, -24, 8, "#0d9488");
-
-    // Helmet head
-    ctx.beginPath();
-    ctx.arc(0, -47, 14, 0, Math.PI * 2);
-    ctx.fillStyle = "#e8f5ff";
+    roundRect(-15, -39, 9, 6, 3);
     ctx.fill();
-    ctx.strokeStyle = "#38bdf8";
+    roundRect(6, -39, 9, 6, 3);
+    ctx.fill();
+
+    // Chest life-support plate + circular white/teal medical cross badge
+    roundRect(-10, -34, 20, 14, 4);
+    ctx.fillStyle = "#14263e";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(f * 1.5, -27, 5.8, 0, Math.PI * 2);
+    ctx.fillStyle = "#ecfeff";
+    ctx.fill();
+    drawTreatmentSymbol("cross", f * 1.5, -27, 7.2, "#0d9488");
+
+    // Dark utility med-belt & glowing cyan buckle
+    roundRect(-14.5, -19, 29, 5.5, 2);
+    ctx.fillStyle = "#16263c";
+    ctx.fill();
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(-3.5, -18, 7, 3.5);
+    // Side belt pouch
+    ctx.fillStyle = "#2b4261";
+    ctx.fillRect(-12, -19.5, 5, 6);
+    ctx.fillRect(7, -19.5, 5, 6);
+
+    // Titanium neck ring collar
+    roundRect(-12, -43, 24, 5.5, 2.8);
+    const collarGrad = ctx.createLinearGradient(-12, -43, 12, -43);
+    collarGrad.addColorStop(0, "#1c2d45");
+    collarGrad.addColorStop(0.5, "#607fa3");
+    collarGrad.addColorStop(1, "#18273d");
+    ctx.fillStyle = collarGrad;
+    ctx.fill();
+
+    // -----------------------------------------------------------------------
+    // 5. Bubble Astronaut Helmet, Antenna Beacon & Reflective Visor
+    // -----------------------------------------------------------------------
+    // Flexing helmet antenna + glowing tip LED
+    const antX = -9 * f;
+    const antWobble = -doc.tilt * 26 + Math.sin(state.time * 4) * 1.1;
+    ctx.strokeStyle = "#94b3cf";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(antX, -63);
+    ctx.lineTo(antX + antWobble, -72);
+    ctx.stroke();
+
+    const tipColor = emergency ? "#fb7185" : held ? held.color : "#2dd4bf";
+    ctx.save();
+    ctx.fillStyle = tipColor;
+    ctx.shadowColor = tipColor;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(antX + antWobble, -72, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Main spherical white astronaut helmet
+    ctx.beginPath();
+    ctx.arc(0, -54, 15.5, 0, Math.PI * 2);
+    const helmGrad = ctx.createRadialGradient(-5, -60, 2, 0, -54, 16);
+    helmGrad.addColorStop(0, "#ffffff");
+    helmGrad.addColorStop(0.65, "#dceefb");
+    helmGrad.addColorStop(1, "#8fb0cf");
+    ctx.fillStyle = helmGrad;
+    ctx.fill();
+    ctx.strokeStyle = "#3b6085";
     ctx.lineWidth = 1.6;
     ctx.stroke();
 
-    // Glowing holographic visor
-    roundRect(doc.facing > 0 ? -4 : -10, -52, 14, 9, 4);
-    const visorGrad = ctx.createLinearGradient(0, -52, 0, -43);
-    visorGrad.addColorStop(0, "#7dd3fc");
-    visorGrad.addColorStop(1, "#0284c7");
+    // Subtle ear comm-pod housing
+    roundRect(-16.5 * f - 2.5, -58, 5, 9, 2);
+    ctx.fillStyle = "#1e324d";
+    ctx.fill();
+    ctx.fillStyle = "#2dd4bf";
+    ctx.fillRect(-16.5 * f - 1, -55, 2, 3);
+
+    // Wide panoramic dark-cyan reflective visor
+    const visorX = f > 0 ? -4 : -13;
+    roundRect(visorX, -61, 17, 13, 6);
+    const visorGrad = ctx.createLinearGradient(visorX, -61, visorX + 17, -48);
+    visorGrad.addColorStop(0, "#0b2442");
+    visorGrad.addColorStop(0.35, "#0e4f78");
+    visorGrad.addColorStop(0.7, "#38bdf8");
+    visorGrad.addColorStop(1, "#07213a");
     ctx.fillStyle = visorGrad;
     ctx.fill();
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
 
-    // Headlight gleam on visor
+    // Curved visor specular reflection & faint internal HUD dots
     ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
-    ctx.fillRect(doc.facing > 0 ? 4 : -8, -50, 4, 2);
+    roundRect(visorX + (f > 0 ? 4 : 3), -59, 6.5, 2.5, 1.2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(186, 230, 253, 0.5)";
+    ctx.beginPath();
+    ctx.arc(visorX + (f > 0 ? 12.5 : 4.5), -54, 1.2, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Held medical canister glowing in doctor's hands
+    // Medical headlamp strip on top of helmet brow
+    roundRect(-4 + f * 3, -67.5, 8, 2.8, 1.2);
+    ctx.fillStyle = emergency ? "#fb7185" : "#7dd3fc";
+    ctx.fill();
+
+    // -----------------------------------------------------------------------
+    // 6. Front Arm + Gloved Hand Holding Serum Canister OR Diagnostic Scanner
+    // -----------------------------------------------------------------------
+    ctx.save();
+    ctx.translate(11 * f, -32);
+    const reachAngle = held ? -0.45 * f : (armSwing * 0.08 + 0.14) * f;
+    ctx.rotate(reachAngle);
+    roundRect(-4.5, 0, 9, 16, 4.5);
+    ctx.fillStyle = "#e6f3fc";
+    ctx.fill();
+    ctx.strokeStyle = "#3a5a7d";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = "#0d9488";
+    ctx.fillRect(-4.5, 10, 9, 3);
+    ctx.beginPath();
+    ctx.arc(0, 17, 4.6, 0, Math.PI * 2);
+    ctx.fillStyle = "#1c2e48";
+    ctx.fill();
+    ctx.restore();
+
     if (held) {
-      const cx = 19 * doc.facing;
-      const cy = -22;
+      // Glowing medical serum canister held out in front
+      const cx = 20 * f;
+      const cy = -24 + Math.sin(state.time * 5) * 1.1;
       ctx.save();
       ctx.shadowColor = held.color;
-      ctx.shadowBlur = 14;
+      ctx.shadowBlur = 15;
       ctx.beginPath();
-      ctx.arc(cx, cy, 11.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy, 11.2, 0, Math.PI * 2);
       ctx.fillStyle = held.dark;
       ctx.fill();
       ctx.strokeStyle = held.color;
       ctx.lineWidth = 2.2;
       ctx.stroke();
-      drawTreatmentSymbol(held.symbol, cx, cy, 11, held.color);
+      drawTreatmentSymbol(held.symbol, cx, cy, 10.5, held.color);
       ctx.restore();
+    } else {
+      // Compact handheld holographic med-scanner when hands are free
+      const sx = 14.5 * f;
+      const sy = -19;
+      roundRect(sx - 4.5, sy - 5.5, 9, 11, 2);
+      ctx.fillStyle = "#17273e";
+      ctx.fill();
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillStyle = emergency ? "#fb7185" : "#2dd4bf";
+      ctx.fillRect(sx - 2.6, sy - 3.4, 5.2, 4.6);
     }
 
     ctx.restore();
