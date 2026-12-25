@@ -554,6 +554,8 @@
     pods: STATION_DEFS.map((def) => ({
       ...def,
       faulted: false,
+      repaired: false,
+      activationAnim: 0,
       hp: 1,
       drainRate: 0,
       flash: 0,
@@ -561,7 +563,10 @@
       cooldown: 0,
       sparkTimer: rand(0.15, 0.45),
     })),
+    activeRepair: null, // { stationId, progress, duration, sparkTimer }
     repairBeams: [],
+    sparkStreaks: [],
+    shockwaves: [],
     particles: [],
     floats: [],
     pointer: { x: 0, y: 0, inside: false },
@@ -608,11 +613,14 @@
 
     state.pods.forEach((st) => {
       st.faulted = false;
+      st.repaired = false;
+      st.activationAnim = 0;
       st.hp = 1;
       st.drainRate = 0;
       st.flash = 0;
       st.cooldown = 0;
     });
+    state.activeRepair = null;
 
     const first = getNextRequiredStation();
     if (announce && first) {
@@ -627,11 +635,14 @@
     state.repairOrderIndex = 0;
     state.pods.forEach((st) => {
       st.faulted = false;
+      st.repaired = false;
+      st.activationAnim = 0;
       st.hp = 1;
       st.drainRate = 0;
       st.flash = 0;
       st.cooldown = 0;
     });
+    state.activeRepair = null;
     const power = getStation("power");
     if (power) {
       power.faulted = true;
@@ -691,6 +702,34 @@
       size,
       life: 1.05,
       maxLife: 1.05,
+    });
+  }
+
+  function spawnSparks(x, y, color, count = 12, speed = 210) {
+    for (let i = 0; i < count; i++) {
+      const angle = rand(-Math.PI, 0.25);
+      const mag = rand(speed * 0.35, speed);
+      state.sparkStreaks.push({
+        x,
+        y,
+        vx: Math.cos(angle) * mag,
+        vy: Math.sin(angle) * mag - rand(15, 55),
+        life: rand(0.24, 0.56),
+        maxLife: 0.56,
+        color: i % 3 === 0 ? "#fef9c3" : color,
+      });
+    }
+  }
+
+  function spawnShockwave(x, y, color, maxR = 128) {
+    state.shockwaves.push({
+      x,
+      y,
+      r: 16,
+      maxR,
+      color,
+      life: 0.55,
+      maxLife: 0.55,
     });
   }
 
@@ -756,7 +795,10 @@
     state.ordersCompleted = 0;
     state.wrongRepairs = 0;
     state.lastRejectedStation = null;
+    state.activeRepair = null;
     state.repairBeams.length = 0;
+    state.sparkStreaks.length = 0;
+    state.shockwaves.length = 0;
 
     // Load predefined Protocol 1 (Power -> Reactor -> Oxygen -> Life Support -> Navigation -> Comms)
     loadRepairProtocol(0, false);
@@ -816,6 +858,64 @@
     return true;
   }
 
+  function completeActiveRepair(st) {
+    const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
+    const speedBonus = Math.round(st.hp * 90);
+    state.combo += 1;
+    if (state.combo > state.bestCombo) state.bestCombo = state.combo;
+    const comboBonus = (state.combo - 1) * 35;
+    const earned = 120 + speedBonus + comboBonus;
+    state.score += earned;
+    state.saved += 1;
+
+    st.faulted = false;
+    st.repaired = true;
+    st.activationAnim = 1;
+    st.hp = 1;
+    st.drainRate = 0;
+    st.flash = 0.65;
+    st.flashColor = "#34d399";
+    state.doctor.interactFlash = 0.42;
+
+    // Celebratory glowing shockwave + welding spark shower + particles
+    spawnShockwave(st.x, st.y, "#34d399", st.row === "upper" ? 132 : 108);
+    spawnShockwave(st.x, st.y, st.color, st.row === "upper" ? 96 : 76);
+    spawnSparks(st.x, beamTargetY, st.color, 26, 260);
+    spawnParticles(st.x, beamTargetY, st.color, 20, 145);
+    spawnParticles(st.x, beamTargetY, "#ffffff", 12, 105);
+    spawnFloat(st.x, st.y - (st.row === "upper" ? 58 : 44), `+${earned} ONLINE`, "#34d399", 15);
+    if (state.combo >= 2) {
+      spawnFloat(st.x, st.y - (st.row === "upper" ? 78 : 62), `COMBO x${state.combo}`, "#fbbf24", 13);
+    }
+
+    state.flashAlpha = 0.14;
+    state.flashColor = st.color;
+
+    // Advance the repair-order pointer to the next system in sequence
+    state.repairOrderIndex += 1;
+
+    if (state.repairOrderIndex >= state.repairOrder.length) {
+      state.ordersCompleted += 1;
+      state.score += 300;
+      state.shift = 1 + state.ordersCompleted;
+      state.pods.forEach((s) => {
+        s.activationAnim = 1;
+        spawnShockwave(s.x, s.y, s.color, 110);
+      });
+      spawnFloat(450, 194, "PROTOCOL COMPLETE! +300", "#fbbf24", 18);
+      AudioFX.start();
+      loadRepairProtocol(state.ordersCompleted, false);
+    } else {
+      AudioFX.heal(state.combo);
+      activateRequiredStation(getNextRequiredStation());
+    }
+
+    if (state.score > state.highScore) {
+      state.highScore = state.score;
+      saveHighScore(state.highScore);
+    }
+  }
+
   function repairStation(st) {
     const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
     const required = getNextRequiredStation();
@@ -828,7 +928,7 @@
       st.flash = 0.5;
       st.flashColor = "#fb7185";
       triggerShake(5.5, 0.19);
-      spawnParticles(st.x, beamTargetY, "#fb7185", 12, 110);
+      spawnSparks(st.x, beamTargetY, "#fb7185", 10, 180);
       spawnFloat(
         st.x,
         st.y - (st.row === "upper" ? 64 : 50),
@@ -849,63 +949,23 @@
       return false;
     }
 
-    // Valid repair — fire animated energy repair beam
-    state.repairBeams.push({
-      x1: state.doctor.x,
-      y1: state.doctor.y - 26,
-      x2: st.x,
-      y2: beamTargetY,
-      color: st.color,
-      life: 0.36,
-      maxLife: 0.36,
-    });
-    state.doctor.interactFlash = 0.32;
+    // Already actively repairing this required station
+    if (state.activeRepair && state.activeRepair.stationId === st.id) {
+      return true;
+    }
+
+    // Start snappy animated channeling repair sequence with live progress bar & welding sparks
+    state.activeRepair = {
+      stationId: st.id,
+      progress: 0,
+      duration: 0.72,
+      sparkTimer: 0,
+    };
     state.lastRejectedStation = null;
-
-    const speedBonus = Math.round(st.hp * 90);
-    state.combo += 1;
-    if (state.combo > state.bestCombo) state.bestCombo = state.combo;
-    const comboBonus = (state.combo - 1) * 35;
-    const earned = 120 + speedBonus + comboBonus;
-    state.score += earned;
-    state.saved += 1;
-
-    st.faulted = false;
-    st.hp = 1;
-    st.drainRate = 0;
-    st.flash = 0.55;
-    st.flashColor = "#34d399";
-
-    spawnParticles(st.x, beamTargetY, st.color, 22, 145);
-    spawnParticles(st.x, beamTargetY, "#ffffff", 10, 95);
-    spawnFloat(st.x, st.y - (st.row === "upper" ? 56 : 44), `+${earned} FIXED`, "#34d399", 15);
-    if (state.combo >= 2) {
-      spawnFloat(st.x, st.y - (st.row === "upper" ? 76 : 62), `COMBO x${state.combo}`, "#fbbf24", 13);
-    }
-
-    state.flashAlpha = 0.1;
-    state.flashColor = st.color;
-
-    // Advance the repair-order pointer to the next system in sequence
-    state.repairOrderIndex += 1;
-
-    if (state.repairOrderIndex >= state.repairOrder.length) {
-      // Completed the full 6-step protocol!
-      state.ordersCompleted += 1;
-      state.score += 300;
-      state.shift = 1 + state.ordersCompleted;
-      spawnFloat(450, 198, "PROTOCOL COMPLETE! +300", "#fbbf24", 18);
-      AudioFX.start();
-      loadRepairProtocol(state.ordersCompleted, false);
-    } else {
-      AudioFX.heal(state.combo);
-      activateRequiredStation(getNextRequiredStation());
-    }
-
-    if (state.score > state.highScore) {
-      state.highScore = state.score;
-      saveHighScore(state.highScore);
-    }
+    state.doctor.interactFlash = 0.25;
+    state.doctor.facing = st.x >= state.doctor.x ? 1 : -1;
+    spawnSparks(st.x, beamTargetY, st.color, 8, 190);
+    AudioFX.pickup();
     return true;
   }
 
@@ -1382,25 +1442,85 @@
       doc.trailTimer = 0;
     }
 
+    // Update animated welding spark streaks (velocity-aligned + metallic bounce)
+    for (let i = state.sparkStreaks.length - 1; i >= 0; i--) {
+      const sp = state.sparkStreaks[i];
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vy += 420 * dt;
+      if (sp.y > 448 && sp.vy > 0) {
+        sp.y = 448;
+        sp.vy *= -0.45;
+        sp.vx *= 0.72;
+      }
+      sp.life -= dt;
+      if (sp.life <= 0) state.sparkStreaks.splice(i, 1);
+    }
+
+    // Update expanding holographic activation shockwaves
+    for (let i = state.shockwaves.length - 1; i >= 0; i--) {
+      const sw = state.shockwaves[i];
+      sw.life -= dt;
+      const p = 1 - clamp(sw.life / sw.maxLife, 0, 1);
+      sw.r = 16 + (sw.maxR - 16) * (1 - Math.pow(1 - p, 2.2));
+      if (sw.life <= 0) state.shockwaves.splice(i, 1);
+    }
+
     // Decay active repair laser beams
     for (let i = state.repairBeams.length - 1; i >= 0; i--) {
       state.repairBeams[i].life -= dt;
       if (state.repairBeams[i].life <= 0) state.repairBeams.splice(i, 1);
     }
 
-    // Update all 6 repair stations (only the active required station drains integrity)
+    // Advance active channeling repair progress bar & continuous welding sparks
+    if (state.activeRepair) {
+      const targetSt = getStation(state.activeRepair.stationId);
+      const dist = targetSt
+        ? Math.hypot(state.doctor.x - targetSt.interactX, state.doctor.y - targetSt.interactY)
+        : Infinity;
+
+      if (!targetSt || dist > INTERACTION_RANGE + 14) {
+        // Player stepped away — cancel cleanly
+        spawnFloat(state.doctor.x, state.doctor.y - 84, "REPAIR CANCELLED", "#94a3b8", 11);
+        state.activeRepair = null;
+      } else {
+        state.activeRepair.progress = clamp(
+          state.activeRepair.progress + dt / state.activeRepair.duration,
+          0,
+          1
+        );
+        state.activeRepair.sparkTimer -= dt;
+        const hitY = targetSt.row === "upper" ? targetSt.y + 6 : targetSt.y - 8;
+        if (state.activeRepair.sparkTimer <= 0) {
+          state.activeRepair.sparkTimer = 0.045;
+          spawnSparks(targetSt.x + rand(-8, 8), hitY + rand(-5, 5), targetSt.color, 3, 210);
+        }
+        if (state.activeRepair.progress >= 1) {
+          const doneSt = targetSt;
+          state.activeRepair = null;
+          completeActiveRepair(doneSt);
+        }
+      }
+    }
+
+    // Update all 6 repair stations (activation anim + only active required station drains)
     const required = getNextRequiredStation();
     for (const st of state.pods) {
       if (st.flash > 0) st.flash = Math.max(0, st.flash - dt);
+      if (st.activationAnim > 0) st.activationAnim = Math.max(0, st.activationAnim - dt * 1.15);
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
 
       if (!st.faulted || !required || st.id !== required.id) continue;
 
-      st.hp -= st.drainRate * dt;
+      // Pause integrity drain while actively welding this station
+      const repairingThis = state.activeRepair && state.activeRepair.stationId === st.id;
+      if (!repairingThis) {
+        st.hp -= st.drainRate * dt;
+      }
       st.sparkTimer -= dt;
       if (st.sparkTimer <= 0) {
-        st.sparkTimer = st.hp < 0.3 ? rand(0.12, 0.25) : rand(0.32, 0.6);
-        spawnParticles(st.x + rand(-28, 28), st.y + rand(-14, 8), st.color, 3, 75);
+        st.sparkTimer = st.hp < 0.3 ? rand(0.11, 0.22) : rand(0.28, 0.55);
+        spawnSparks(st.x + rand(-34, 34), st.y + rand(-18, 8), st.hp < 0.3 ? "#fb7185" : st.color, 2, 140);
       }
 
       if (st.hp <= 0) {
@@ -2750,12 +2870,47 @@
     ctx.ellipse(st.x, y + st.h + 4, st.w * 0.48, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Armored station chassis
+    const stepPos = getStationOrderStep(st.id);
+    const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
+    const isNext = stepPos === state.repairOrderIndex;
+    const isOnline = isCompleted || (st.repaired && !st.faulted);
+    const actPop = st.activationAnim > 0 ? 1 + Math.sin(st.activationAnim * Math.PI) * 0.045 : 1;
+
+    // Ambient glowing aura behind active or successfully repaired station
+    if (isOnline || isNext || critical) {
+      ctx.save();
+      const auraColor = critical ? "rgba(251, 113, 133, 0.22)" : isOnline ? "rgba(52, 211, 153, 0.2)" : st.glow;
+      const auraR = isNext ? 114 + pulse * 10 : isOnline ? 104 : 112;
+      const aura = ctx.createRadialGradient(st.x, st.y, 18, st.x, st.y, auraR);
+      aura.addColorStop(0, auraColor);
+      aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(st.x, st.y, auraR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Apply activation pop scale around station center
+    ctx.save();
+    if (actPop !== 1) {
+      ctx.translate(st.x, st.y);
+      ctx.scale(actPop, actPop);
+      ctx.translate(-st.x, -st.y);
+    }
+
+    // Armored station chassis (shifts to luminous teal-tinted energized steel when repaired!)
     roundRect(x, y, st.w, st.h, 14);
     const bodyGrad = ctx.createLinearGradient(x, y, x, y + st.h);
-    bodyGrad.addColorStop(0, "#1c2d45");
-    bodyGrad.addColorStop(0.55, "#0f1c30");
-    bodyGrad.addColorStop(1, "#070e1b");
+    if (isOnline) {
+      bodyGrad.addColorStop(0, "#14383b");
+      bodyGrad.addColorStop(0.55, "#0d2633");
+      bodyGrad.addColorStop(1, "#071722");
+    } else {
+      bodyGrad.addColorStop(0, "#1c2d45");
+      bodyGrad.addColorStop(0.55, "#0f1c30");
+      bodyGrad.addColorStop(1, "#070e1b");
+    }
     ctx.fillStyle = bodyGrad;
     ctx.fill();
 
@@ -2765,30 +2920,42 @@
         ? "#fb7185"
         : isNearest || hovered
           ? "#e0f2fe"
-          : st.faulted
-            ? st.color
-            : "rgba(148, 163, 184, 0.36)";
+          : isOnline
+            ? "#34d399"
+            : st.faulted
+              ? st.color
+              : "rgba(148, 163, 184, 0.36)";
     ctx.strokeStyle = borderColor;
-    ctx.lineWidth = isNearest || hovered || st.flash > 0 || st.faulted ? 2.6 : 1.8;
+    ctx.lineWidth = isNearest || hovered || st.flash > 0 || st.faulted || isOnline ? 2.6 : 1.8;
     ctx.stroke();
 
-    // Inner recessed hardware bay
+    // Inner recessed hardware bay (brighter energized glow when repaired)
     roundRect(x + 12, y + 16, st.w - 24, st.h - 46, 10);
-    ctx.fillStyle = st.faulted ? st.dark : "rgba(5, 11, 22, 0.96)";
+    ctx.fillStyle = isOnline
+      ? "rgba(8, 38, 38, 0.94)"
+      : st.faulted
+        ? st.dark
+        : "rgba(5, 11, 22, 0.96)";
     ctx.fill();
-    ctx.strokeStyle = st.faulted ? st.color : "rgba(125, 211, 252, 0.16)";
+    ctx.strokeStyle = isOnline ? "rgba(52, 211, 153, 0.65)" : st.faulted ? st.color : "rgba(125, 211, 252, 0.16)";
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Colored top header accent bar & label
-    ctx.fillStyle = st.color;
+    // Colored top header accent bar & dual corner status LEDs
+    ctx.fillStyle = isOnline ? "#34d399" : st.color;
     roundRect(x + 28, y + 3, st.w - 56, 3, 1.5);
     ctx.fill();
+    for (const lx of [x + 16, x + st.w - 16]) {
+      ctx.beginPath();
+      ctx.arc(lx, y + 9, 2.8, 0, Math.PI * 2);
+      ctx.fillStyle = isOnline ? "#34d399" : isNext ? (critical ? "#fb7185" : st.color) : "#334155";
+      ctx.fill();
+    }
 
     ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "center";
-    ctx.fillStyle = st.color;
-    ctx.fillText(`[${st.hotkey}] ${st.label}`, st.x, y + 13);
+    ctx.fillStyle = isOnline ? "#6ee7b7" : st.color;
+    ctx.fillText(isOnline ? `✓ ${st.label}` : `[${st.hotkey}] ${st.label}`, st.x, y + 13);
 
     // Bespoke machinery visual inside each upper station
     const cy = y + 57;
@@ -2800,18 +2967,50 @@
       drawOxygenStationVisual(st, st.x, cy, state.time, critical);
     }
 
+    // Small glowing check shield stamp on successfully repaired stations
+    if (isOnline) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(x + st.w - 22, y + 26, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(6, 78, 59, 0.92)";
+      ctx.fill();
+      ctx.strokeStyle = "#34d399";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.strokeStyle = "#a7f3d0";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + st.w - 26, y + 26);
+      ctx.lineTo(x + st.w - 23, y + 29);
+      ctx.lineTo(x + st.w - 18, y + 23);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Activation vertical boot-up light sweep animation
+    if (st.activationAnim > 0) {
+      ctx.save();
+      roundRect(x, y, st.w, st.h, 14);
+      ctx.clip();
+      const sweepY = y + st.h - (1 - st.activationAnim) * (st.h + 24);
+      const swGrad = ctx.createLinearGradient(0, sweepY - 18, 0, sweepY + 18);
+      swGrad.addColorStop(0, "rgba(52, 211, 153, 0)");
+      swGrad.addColorStop(0.5, `rgba(167, 243, 208, ${(st.activationAnim * 0.65).toFixed(3)})`);
+      swGrad.addColorStop(1, "rgba(52, 211, 153, 0)");
+      ctx.fillStyle = swGrad;
+      ctx.fillRect(x, sweepY - 18, st.w, 36);
+      ctx.restore();
+    }
+
     // Station footer readout & integrity bar
-    const stepPos = getStationOrderStep(st.id);
-    const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
-    const isNext = stepPos === state.repairOrderIndex;
     const footerLabel = isNext
       ? (critical ? "CRITICAL" : "NEXT REQ")
-      : isCompleted
-        ? "REPAIRED"
+      : isOnline
+        ? "ONLINE ✓"
         : `STEP ${stepPos + 1}`;
     ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "left";
-    ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isCompleted ? "#34d399" : "#7ea3c4";
+    ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isOnline ? "#34d399" : "#7ea3c4";
     ctx.fillText(footerLabel, x + 16, y + st.h - 14);
 
     const barX = x + 76;
@@ -2822,7 +3021,7 @@
     ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
     ctx.fill();
 
-    const hpColor = !st.faulted ? (isCompleted ? "#34d399" : st.color) : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
+    const hpColor = !st.faulted ? (isOnline ? "#34d399" : st.color) : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
     roundRect(barX + 1, barY + 1, Math.max(0, (barW - 2) * st.hp), barH - 2, 4);
     ctx.fillStyle = hpColor;
     ctx.fill();
@@ -2860,6 +3059,8 @@
       ctx.fill();
       ctx.restore();
     }
+
+    ctx.restore(); // End activation scale pop
   }
 
   function drawDoctorVisorGlint(x, y, w, h, phase) {
@@ -3598,9 +3799,14 @@
       ctx.stroke();
       ctx.restore();
 
-      // Station housing card
+      const stepPos = getStationOrderStep(st.id);
+      const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
+      const isNext = stepPos === state.repairOrderIndex;
+      const isOnline = isCompleted || (st.repaired && !st.faulted);
+
+      // Station housing card (shifts to luminous emerald-tinted chassis once repaired!)
       roundRect(x, y, st.w, st.h, 10);
-      ctx.fillStyle = st.faulted ? st.dark : "#091324";
+      ctx.fillStyle = isOnline ? "#0c2e2c" : st.faulted ? st.dark : "#091324";
       ctx.fill();
       ctx.strokeStyle = st.flash > 0
         ? st.flashColor
@@ -3608,16 +3814,29 @@
           ? "#fb7185"
           : isNear || isHover
             ? "#f0f9ff"
-            : st.faulted
-              ? st.color
-              : "rgba(148, 163, 184, 0.32)";
-      ctx.lineWidth = isNear || isHover || st.faulted || st.flash > 0 ? 2.4 : 1.5;
+            : isOnline
+              ? "#34d399"
+              : st.faulted
+                ? st.color
+                : "rgba(148, 163, 184, 0.32)";
+      ctx.lineWidth = isNear || isHover || st.faulted || st.flash > 0 || isOnline ? 2.4 : 1.5;
       ctx.stroke();
 
       // Top colored LED rail
       roundRect(x + 14, y - 2, st.w - 28, 4.5, 2.2);
-      ctx.fillStyle = critical ? "#fb7185" : st.color;
+      ctx.fillStyle = isOnline ? "#34d399" : critical ? "#fb7185" : st.color;
       ctx.fill();
+
+      // Activation upward glow sweep on lower station
+      if (st.activationAnim > 0) {
+        ctx.save();
+        roundRect(x, y, st.w, st.h, 10);
+        ctx.clip();
+        const sy = y + st.h - (1 - st.activationAnim) * (st.h + 18);
+        ctx.fillStyle = `rgba(167, 243, 208, ${(st.activationAnim * 0.55).toFixed(3)})`;
+        ctx.fillRect(x, sy - 8, st.w, 16);
+        ctx.restore();
+      }
 
       // Unique station hardware visual
       drawLowerStationVisual(st, x + 10, y + 17, state.time, critical);
@@ -3627,16 +3846,13 @@
       ctx.font = st.label.length > 12
         ? '700 9.2px "Cascadia Code", Consolas, monospace'
         : '700 10.5px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = "#f0f9ff";
-      ctx.fillText(st.label, x + 68, y + 24);
+      ctx.fillStyle = isOnline ? "#a7f3d0" : "#f0f9ff";
+      ctx.fillText(isOnline ? `✓ ${st.label}` : st.label, x + 68, y + 24);
 
-      const stepPos = getStationOrderStep(st.id);
-      const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
-      const isNext = stepPos === state.repairOrderIndex;
       ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isCompleted ? "#34d399" : "#7ea3c4";
+      ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isOnline ? "#34d399" : "#7ea3c4";
       ctx.fillText(
-        isNext ? (critical ? "CRITICAL NEXT" : "NEXT REQUIRED") : isCompleted ? "ORDER DONE" : `STEP ${stepPos + 1} / 6`,
+        isNext ? (critical ? "CRITICAL NEXT" : "NEXT REQUIRED") : isOnline ? "ONLINE ✓" : `STEP ${stepPos + 1} / 6`,
         x + 68,
         y + 38
       );
@@ -3709,6 +3925,7 @@
 
   function drawInteractionPrompt(nearest) {
     if (state.mode !== "playing" || !nearest) return;
+    if (state.activeRepair && state.activeRepair.stationId === nearest.item.id) return;
 
     const st = nearest.item;
     const required = getNextRequiredStation();
@@ -3784,6 +4001,125 @@
     ctx.fillStyle = "#f0f9ff";
     ctx.fillText(actionLabel, left + padX + keyW + gap, py + 0.5);
     ctx.restore();
+  }
+
+  function drawActiveRepairFX() {
+    if (!state.activeRepair) return;
+    const st = getStation(state.activeRepair.stationId);
+    if (!st) return;
+
+    const p = state.activeRepair.progress;
+    const targetY = st.row === "upper" ? st.y + 6 : st.y - 8;
+    const docHandX = state.doctor.x + state.doctor.facing * 12;
+    const docHandY = state.doctor.y - 26;
+
+    // 1. Live crackling plasma-welding repair beam from doctor to station core
+    ctx.save();
+    ctx.shadowColor = st.color;
+    ctx.shadowBlur = 16;
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = 4.2 + Math.sin(state.time * 42) * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(docHandX, docHandY);
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const bx = docHandX + (st.x - docHandX) * t + Math.sin(state.time * 55 + i * 2.7) * 5;
+      const by = docHandY + (targetY - docHandY) * t + Math.cos(state.time * 48 + i * 3.1) * 5;
+      ctx.lineTo(bx, by);
+    }
+    ctx.lineTo(st.x, targetY);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Glowing plasma contact flash orb
+    const orbR = 9 + Math.sin(state.time * 50) * 3;
+    const orb = ctx.createRadialGradient(st.x, targetY, 1, st.x, targetY, orbR * 2.2);
+    orb.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    orb.addColorStop(0.4, st.color);
+    orb.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = orb;
+    ctx.beginPath();
+    ctx.arc(st.x, targetY, orbR * 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 2. Crisp Holographic Repair Progress Bar centered on the station
+    const barW = 148;
+    const barH = 16;
+    const bx = st.x - barW / 2;
+    const by = st.row === "upper" ? st.y - 12 : st.y - 46;
+
+    ctx.save();
+    roundRect(bx - 6, by - 18, barW + 12, 42, 9);
+    ctx.fillStyle = "rgba(4, 10, 22, 0.92)";
+    ctx.fill();
+    ctx.strokeStyle = st.color;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#f0f9ff";
+    ctx.fillText("REPAIRING...", bx, by - 5);
+    ctx.textAlign = "right";
+    ctx.fillStyle = st.color;
+    ctx.fillText(`${Math.round(p * 100)}%`, bx + barW, by - 5);
+
+    // Track
+    roundRect(bx, by + 2, barW, barH - 4, 5);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.95)";
+    ctx.fill();
+
+    // Luminous gradient progress fill
+    const fillW = Math.max(4, (barW - 2) * p);
+    const fillGrad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+    fillGrad.addColorStop(0, st.color);
+    fillGrad.addColorStop(1, "#34d399");
+    ctx.shadowColor = st.color;
+    ctx.shadowBlur = 10;
+    roundRect(bx + 1, by + 3, fillW, barH - 6, 4);
+    ctx.fillStyle = fillGrad;
+    ctx.fill();
+
+    // Leading white spark head at tip of progress fill
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(bx + 1 + fillW, by + 8, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawSparksAndShockwaves() {
+    // Expanding activation shockwave rings
+    for (const sw of state.shockwaves) {
+      const a = clamp(sw.life / sw.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a * 0.8;
+      ctx.strokeStyle = sw.color;
+      ctx.lineWidth = 3.5 * a + 1;
+      ctx.beginPath();
+      ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Elongated velocity-aligned glowing welding spark streaks
+    for (const sp of state.sparkStreaks) {
+      const a = clamp(sp.life / sp.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = sp.color;
+      ctx.lineWidth = 2.2 * a + 0.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sp.x, sp.y);
+      ctx.lineTo(sp.x - sp.vx * 0.032, sp.y - sp.vy * 0.032);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   function drawRepairBeams() {
@@ -4105,6 +4441,8 @@
     drawDoctor();
     drawSupplyDeck(nearest);
     drawRepairBeams();
+    drawActiveRepairFX();
+    drawSparksAndShockwaves();
     drawInteractionPrompt(nearest);
     drawDebugColliders();
     drawParticlesAndFloats();
@@ -4178,6 +4516,12 @@
       nextRequiredStation: getNextRequiredStation()?.id || null,
       ordersCompleted: state.ordersCompleted,
       wrongRepairs: state.wrongRepairs,
+      activeRepair: state.activeRepair
+        ? {
+            stationId: state.activeRepair.stationId,
+            progress: Number(state.activeRepair.progress.toFixed(2)),
+          }
+        : null,
     }),
   };
 
