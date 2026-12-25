@@ -4853,6 +4853,68 @@
     }
   }
 
+  function samplePolyline(pts, u) {
+    // Returns { x, y, angle } at normalized arc-length u in [0, 1]
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1][0] - pts[i][0];
+      const dy = pts[i + 1][1] - pts[i][1];
+      const len = Math.hypot(dx, dy);
+      segs.push({ x1: pts[i][0], y1: pts[i][1], dx, dy, len, start: total });
+      total += len;
+    }
+    const dist = clamp(u, 0, 1) * total;
+    for (const s of segs) {
+      if (dist <= s.start + s.len || s === segs[segs.length - 1]) {
+        const local = s.len > 0 ? clamp((dist - s.start) / s.len, 0, 1) : 0;
+        return {
+          x: s.x1 + s.dx * local,
+          y: s.y1 + s.dy * local,
+          angle: Math.atan2(s.dy, s.dx),
+        };
+      }
+    }
+    return { x: pts[0][0], y: pts[0][1], angle: 0 };
+  }
+
+  function drawAnimatedRoute(pts, colorRGB, count, speed, t) {
+    // Subtle glowing dashed floor guide ribbon
+    ctx.save();
+    ctx.strokeStyle = `rgba(${colorRGB}, 0.24)`;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([6, 8]);
+    ctx.lineDashOffset = -t * 28;
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => {
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Moving directional chevrons oriented tangent to the actual obstacle-free route
+    for (let i = 0; i < count; i++) {
+      const phase = (t * speed + i / count) % 1;
+      const sample = samplePolyline(pts, phase);
+      const a = Math.sin(phase * Math.PI) * 0.92;
+      ctx.save();
+      ctx.translate(sample.x, sample.y);
+      ctx.rotate(sample.angle);
+      ctx.strokeStyle = `rgba(${colorRGB}, ${a.toFixed(3)})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-6, -8);
+      ctx.lineTo(6, 0);
+      ctx.lineTo(-6, 8);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
   function drawLevel1Guidance() {
     if (state.mode !== "playing" || state.ordersCompleted !== 0) return;
     const step = state.repairOrderIndex;
@@ -4863,52 +4925,56 @@
     const t = state.time;
     ctx.save();
 
+    // Floor step markers directly in front of the two separate Level 1 stations
+    for (const marker of [
+      { st: power, num: "1", done: step > 0, active: step === 0, rgb: "251, 191, 36" },
+      { st: oxygen, num: "2", done: false, active: step === 1, rgb: "56, 189, 248" },
+    ]) {
+      const mx = marker.st.interactX - 58;
+      const my = marker.st.interactY + 2;
+      ctx.beginPath();
+      ctx.arc(mx, my, 10, 0, Math.PI * 2);
+      ctx.fillStyle = marker.done ? "rgba(6, 78, 59, 0.92)" : marker.active ? `rgba(${marker.rgb}, 0.22)` : "rgba(9, 19, 36, 0.85)";
+      ctx.fill();
+      ctx.strokeStyle = marker.done ? "#34d399" : marker.active ? `rgb(${marker.rgb})` : `rgba(${marker.rgb}, 0.45)`;
+      ctx.lineWidth = marker.active ? 2 : 1.4;
+      ctx.stroke();
+      ctx.font = '800 10px "Cascadia Code", Consolas, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = marker.done ? "#6ee7b7" : marker.active ? "#f0f9ff" : `rgba(${marker.rgb}, 0.78)`;
+      ctx.fillText(marker.done ? "✓" : marker.num, mx, my + 0.5);
+    }
+    ctx.textBaseline = "alphabetic";
+
     if (step === 0) {
-      // Animated amber chevron trail guiding left from center deck to POWER (Step 1)
-      const startX = 420;
-      const endX = 242;
-      const y = 386;
-      for (let i = 0; i < 4; i++) {
-        const phase = (t * 2.2 + i * 0.25) % 1;
-        const cx = startX + (endX - startX) * phase;
-        const a = Math.sin(phase * Math.PI) * 0.8;
-        ctx.strokeStyle = `rgba(251, 191, 36, ${a.toFixed(3)})`;
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        ctx.moveTo(cx + 8, y - 9);
-        ctx.lineTo(cx - 5, y);
-        ctx.lineTo(cx + 8, y + 9);
-        ctx.stroke();
-      }
+      // Collision-free amber route through the west gate to POWER (left)
+      const route = [
+        [432, 384],
+        [322, 384],
+        [244, 384],
+        [185, 352],
+      ];
+      drawAnimatedRoute(route, "251, 191, 36", 4, 0.42, t);
       ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(253, 224, 71, 0.88)";
-      ctx.fillText("◀  STEP 1: POWER FIRST", 332, 368);
+      ctx.fillStyle = "rgba(253, 224, 71, 0.9)";
+      ctx.fillText("◀  STEP 1: POWER FIRST", 342, 366);
     } else if (step === 1) {
-      // Animated cyan chevron trail spanning across the deck from POWER (done) -> OXYGEN (Step 2)
-      const startX = 248;
-      const endX = 656;
-      const y = 386;
-      for (let i = 0; i < 6; i++) {
-        const phase = (t * 2.0 + i * 0.17) % 1;
-        const cx = startX + (endX - startX) * phase;
-        const a = Math.sin(phase * Math.PI) * 0.85;
-        ctx.strokeStyle = `rgba(56, 189, 248, ${a.toFixed(3)})`;
-        ctx.lineWidth = 3;
-        ctx.lineCap = "round";
-        ctx.lineJoin = "round";
-        ctx.beginPath();
-        ctx.moveTo(cx - 8, y - 9);
-        ctx.lineTo(cx + 5, y);
-        ctx.lineTo(cx - 8, y + 9);
-        ctx.stroke();
-      }
+      // Collision-free cyan route weaving through west gate and BELOW container-east to OXYGEN (right)
+      const route = [
+        [185, 352],
+        [244, 384],
+        [390, 384],
+        [516, 424],
+        [636, 424],
+        [715, 352],
+      ];
+      drawAnimatedRoute(route, "56, 189, 248", 6, 0.28, t);
       ctx.font = '700 9.5px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "center";
-      ctx.fillStyle = "rgba(125, 211, 252, 0.9)";
-      ctx.fillText("STEP 2: NOW REPAIR OXYGEN  ▶", 450, 368);
+      ctx.fillStyle = "rgba(125, 211, 252, 0.92)";
+      ctx.fillText("STEP 2: NOW REPAIR OXYGEN  ▶", 450, 366);
     }
 
     ctx.restore();
