@@ -10,6 +10,13 @@
   const MAX_DT = 0.05;
   const INTERACTION_RANGE = 88;
 
+  // Predefined 6-step repair protocols cycled as the player completes each order
+  const REPAIR_SEQUENCES = [
+    ["power", "reactor", "oxygen", "lifesupport", "navigation", "comms"],
+    ["reactor", "power", "lifesupport", "oxygen", "comms", "navigation"],
+    ["oxygen", "lifesupport", "power", "reactor", "navigation", "comms"],
+  ];
+
   const FLOOR_BOUNDS = {
     minX: 43,
     maxX: 857,
@@ -498,6 +505,12 @@
     interactNoticeCooldown: 0,
     nearbyStation: null,
     nearbyDistance: null,
+    // Repair-order management state variables
+    repairOrder: [...REPAIR_SEQUENCES[0]],
+    repairOrderIndex: 0,
+    ordersCompleted: 0,
+    wrongRepairs: 0,
+    lastRejectedStation: null,
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -558,8 +571,60 @@
     return state.pods.find((s) => s.id === id) || null;
   }
 
-  // Seed calm preview faults on title screen so all 6 unique stations glow vividly
+  function getNextRequiredStation() {
+    const id = state.repairOrder[state.repairOrderIndex];
+    return id ? getStation(id) : null;
+  }
+
+  function getStationOrderStep(stationId) {
+    return state.repairOrder.indexOf(stationId);
+  }
+
+  function activateRequiredStation(st) {
+    if (!st) return;
+    const maxTime = clamp(20 - (state.shift - 1) * 1.15, 9.5, 20);
+    st.faulted = true;
+    st.hp = 1;
+    st.drainRate = 1 / maxTime;
+    st.flash = 0.42;
+    st.flashColor = st.color;
+    st.sparkTimer = 0.12;
+    spawnParticles(st.x, st.y - 6, st.color, 12, 95);
+    spawnFloat(
+      st.x,
+      st.y - (st.row === "upper" ? 58 : 46),
+      `NEXT: ${st.label}`,
+      st.color,
+      13
+    );
+    AudioFX.arrive();
+  }
+
+  function loadRepairProtocol(protocolIdx, announce = false) {
+    const seq = REPAIR_SEQUENCES[protocolIdx % REPAIR_SEQUENCES.length];
+    state.repairOrder = [...seq];
+    state.repairOrderIndex = 0;
+    state.lastRejectedStation = null;
+
+    state.pods.forEach((st) => {
+      st.faulted = false;
+      st.hp = 1;
+      st.drainRate = 0;
+      st.flash = 0;
+      st.cooldown = 0;
+    });
+
+    const first = getNextRequiredStation();
+    if (announce && first) {
+      spawnFloat(450, 178, `PROTOCOL ${protocolIdx + 1} START`, "#34d399", 17);
+    }
+    if (first) activateRequiredStation(first);
+  }
+
+  // Seed calm preview protocol on title screen so the sequence bar & stations glow vividly
   function seedTitlePreview() {
+    state.repairOrder = [...REPAIR_SEQUENCES[0]];
+    state.repairOrderIndex = 0;
     state.pods.forEach((st) => {
       st.faulted = false;
       st.hp = 1;
@@ -568,14 +633,9 @@
       st.cooldown = 0;
     });
     const power = getStation("power");
-    const comms = getStation("comms");
     if (power) {
       power.faulted = true;
-      power.hp = 0.72;
-    }
-    if (comms) {
-      comms.faulted = true;
-      comms.hp = 0.64;
+      power.hp = 0.78;
     }
   }
 
@@ -693,17 +753,13 @@
     state.doctor.colliding = false;
     state.doctor.lastObstacle = null;
 
-    state.pods.forEach((st) => {
-      st.faulted = false;
-      st.hp = 1;
-      st.drainRate = 0;
-      st.flash = 0;
-      st.cooldown = 0;
-    });
+    state.ordersCompleted = 0;
+    state.wrongRepairs = 0;
+    state.lastRejectedStation = null;
     state.repairBeams.length = 0;
 
-    // Trigger an initial station fault so repair action begins right away.
-    triggerStationFault("power");
+    // Load predefined Protocol 1 (Power -> Reactor -> Oxygen -> Life Support -> Navigation -> Comms)
+    loadRepairProtocol(0, false);
     syncButtons();
   }
 
@@ -762,25 +818,49 @@
 
   function repairStation(st) {
     const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
+    const required = getNextRequiredStation();
+
+    // Strictly enforce the predefined repair order — reject wrong-order attempts!
+    if (!required || st.id !== required.id) {
+      state.combo = 0;
+      state.wrongRepairs += 1;
+      state.lastRejectedStation = st.id;
+      st.flash = 0.5;
+      st.flashColor = "#fb7185";
+      triggerShake(5.5, 0.19);
+      spawnParticles(st.x, beamTargetY, "#fb7185", 12, 110);
+      spawnFloat(
+        st.x,
+        st.y - (st.row === "upper" ? 64 : 50),
+        "WRONG ORDER!",
+        "#fb7185",
+        14
+      );
+      if (required) {
+        spawnFloat(
+          st.x,
+          st.y - (st.row === "upper" ? 44 : 32),
+          `NEXT: ${required.label}`,
+          required.color,
+          12
+        );
+      }
+      AudioFX.wrong();
+      return false;
+    }
+
+    // Valid repair — fire animated energy repair beam
     state.repairBeams.push({
       x1: state.doctor.x,
       y1: state.doctor.y - 26,
       x2: st.x,
       y2: beamTargetY,
       color: st.color,
-      life: 0.34,
-      maxLife: 0.34,
+      life: 0.36,
+      maxLife: 0.36,
     });
-    state.doctor.interactFlash = 0.3;
-
-    if (!st.faulted) {
-      st.flash = 0.25;
-      st.flashColor = st.color;
-      spawnParticles(st.x, beamTargetY, st.color, 8, 65);
-      spawnFloat(st.x, st.y - (st.row === "upper" ? 52 : 42), `${st.label}: OK`, st.color, 11);
-      AudioFX.pickup();
-      return;
-    }
+    state.doctor.interactFlash = 0.32;
+    state.lastRejectedStation = null;
 
     const speedBonus = Math.round(st.hp * 90);
     state.combo += 1;
@@ -789,17 +869,10 @@
     const earned = 120 + speedBonus + comboBonus;
     state.score += earned;
     state.saved += 1;
-    state.shift = 1 + Math.floor(state.saved / 6);
-
-    if (state.score > state.highScore) {
-      state.highScore = state.score;
-      saveHighScore(state.highScore);
-    }
 
     st.faulted = false;
     st.hp = 1;
     st.drainRate = 0;
-    st.cooldown = 1.6;
     st.flash = 0.55;
     st.flashColor = "#34d399";
 
@@ -812,7 +885,28 @@
 
     state.flashAlpha = 0.1;
     state.flashColor = st.color;
-    AudioFX.heal(state.combo);
+
+    // Advance the repair-order pointer to the next system in sequence
+    state.repairOrderIndex += 1;
+
+    if (state.repairOrderIndex >= state.repairOrder.length) {
+      // Completed the full 6-step protocol!
+      state.ordersCompleted += 1;
+      state.score += 300;
+      state.shift = 1 + state.ordersCompleted;
+      spawnFloat(450, 198, "PROTOCOL COMPLETE! +300", "#fbbf24", 18);
+      AudioFX.start();
+      loadRepairProtocol(state.ordersCompleted, false);
+    } else {
+      AudioFX.heal(state.combo);
+      activateRequiredStation(getNextRequiredStation());
+    }
+
+    if (state.score > state.highScore) {
+      state.highScore = state.score;
+      saveHighScore(state.highScore);
+    }
+    return true;
   }
 
   function walkToStation(st, autoRepair = true) {
@@ -1294,27 +1388,13 @@
       if (state.repairBeams[i].life <= 0) state.repairBeams.splice(i, 1);
     }
 
-    // Station fault spawning cadence scales smoothly with shift level
-    const activeCount = state.pods.reduce((acc, s) => acc + (s.faulted ? 1 : 0), 0);
-    state.spawnTimer -= dt;
-    if (state.spawnTimer <= 0) {
-      const triggered = triggerStationFault();
-      const baseInterval = clamp(4.6 - (state.shift - 1) * 0.42, 1.85, 4.6);
-      state.spawnTimer = triggered
-        ? activeCount === 0
-          ? baseInterval * 0.65
-          : baseInterval
-        : 0.7;
-    } else if (activeCount === 0 && state.spawnTimer > 1.2) {
-      state.spawnTimer = 1.1;
-    }
-
-    // Update all 6 repair stations
+    // Update all 6 repair stations (only the active required station drains integrity)
+    const required = getNextRequiredStation();
     for (const st of state.pods) {
       if (st.flash > 0) st.flash = Math.max(0, st.flash - dt);
       if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
 
-      if (!st.faulted) continue;
+      if (!st.faulted || !required || st.id !== required.id) continue;
 
       st.hp -= st.drainRate * dt;
       st.sparkTimer -= dt;
@@ -1324,13 +1404,9 @@
       }
 
       if (st.hp <= 0) {
-        // System failure
+        // Required system timed out — lose 1 Ship Integrity and re-arm this step
         state.lives -= 1;
         state.combo = 0;
-        st.faulted = false;
-        st.hp = 1;
-        st.drainRate = 0;
-        st.cooldown = 2.0;
         st.flash = 0.75;
         st.flashColor = "#fb7185";
         triggerShake(10, 0.34);
@@ -1344,6 +1420,10 @@
           endGame();
           return;
         }
+        // Re-arm the required step so the repair sequence never deadlocks
+        const maxTime = clamp(20 - (state.shift - 1) * 1.15, 9.5, 20);
+        st.hp = 1;
+        st.drainRate = 1 / maxTime;
       }
     }
   }
@@ -2721,10 +2801,18 @@
     }
 
     // Station footer readout & integrity bar
+    const stepPos = getStationOrderStep(st.id);
+    const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
+    const isNext = stepPos === state.repairOrderIndex;
+    const footerLabel = isNext
+      ? (critical ? "CRITICAL" : "NEXT REQ")
+      : isCompleted
+        ? "REPAIRED"
+        : `STEP ${stepPos + 1}`;
     ctx.font = '700 9px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "left";
-    ctx.fillStyle = st.faulted ? (critical ? "#fda4af" : st.color) : "#94a3b8";
-    ctx.fillText(st.faulted ? (critical ? "CRITICAL" : "FAULT!") : "NOMINAL", x + 16, y + st.h - 14);
+    ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isCompleted ? "#34d399" : "#7ea3c4";
+    ctx.fillText(footerLabel, x + 16, y + st.h - 14);
 
     const barX = x + 76;
     const barY = y + st.h - 22;
@@ -2734,15 +2822,15 @@
     ctx.fillStyle = "rgba(0, 0, 0, 0.65)";
     ctx.fill();
 
-    const hpColor = !st.faulted ? st.color : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
+    const hpColor = !st.faulted ? (isCompleted ? "#34d399" : st.color) : st.hp > 0.55 ? "#34d399" : st.hp > 0.3 ? "#fbbf24" : "#fb7185";
     roundRect(barX + 1, barY + 1, Math.max(0, (barW - 2) * st.hp), barH - 2, 4);
     ctx.fillStyle = hpColor;
     ctx.fill();
 
-    // Floating holographic alert badge above faulted stations
-    if (st.faulted) {
+    // Floating holographic badge above the active next-required station
+    if (isNext) {
       const badgeY = y - 24 + Math.sin(state.time * 4.5 + st.index) * 2.5;
-      const badgeW = 132;
+      const badgeW = 136;
       const badgeH = 28;
       roundRect(st.x - badgeW / 2, badgeY - badgeH / 2, badgeW, badgeH, 14);
       ctx.fillStyle = "rgba(6, 12, 24, 0.94)";
@@ -2760,7 +2848,7 @@
       ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
       ctx.textAlign = "left";
       ctx.fillStyle = critical ? "#fda4af" : st.color;
-      ctx.fillText(`FIX [${st.hotkey}/E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
+      ctx.fillText(`NEXT ${stepPos + 1}/6 [E]`, st.x - badgeW / 2 + 31, badgeY + 3.5);
     }
 
     // Brief flash overlay on repair / fault trigger
@@ -3542,9 +3630,16 @@
       ctx.fillStyle = "#f0f9ff";
       ctx.fillText(st.label, x + 68, y + 24);
 
+      const stepPos = getStationOrderStep(st.id);
+      const isCompleted = stepPos !== -1 && stepPos < state.repairOrderIndex;
+      const isNext = stepPos === state.repairOrderIndex;
       ctx.font = '600 8.5px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = critical ? "#fda4af" : st.color;
-      ctx.fillText(st.faulted ? (critical ? "CRITICAL FAULT" : "NEEDS REPAIR") : st.subsystem, x + 68, y + 38);
+      ctx.fillStyle = isNext ? (critical ? "#fda4af" : st.color) : isCompleted ? "#34d399" : "#7ea3c4";
+      ctx.fillText(
+        isNext ? (critical ? "CRITICAL NEXT" : "NEXT REQUIRED") : isCompleted ? "ORDER DONE" : `STEP ${stepPos + 1} / 6`,
+        x + 68,
+        y + 38
+      );
 
       // Mini integrity bar
       const bx = x + 68;
@@ -3566,10 +3661,10 @@
       ctx.fillStyle = "#e2f1ff";
       ctx.fillText(st.hotkey, x + st.w - 15, y + 18);
 
-      // Alert pill above faulted lower station
-      if (st.faulted) {
+      // Alert pill above the active next-required lower station
+      if (isNext) {
         const ay = y - 13 + Math.sin(state.time * 5 + st.index) * 1.8;
-        roundRect(st.x - 42, ay - 9, 84, 18, 9);
+        roundRect(st.x - 46, ay - 9, 92, 18, 9);
         ctx.fillStyle = "rgba(6, 12, 24, 0.94)";
         ctx.fill();
         ctx.strokeStyle = critical ? "#fb7185" : st.color;
@@ -3577,7 +3672,7 @@
         ctx.stroke();
         ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
         ctx.fillStyle = critical ? "#fda4af" : st.color;
-        ctx.fillText(`FIX [${st.hotkey}/E]`, st.x, ay + 3);
+        ctx.fillText(`NEXT ${stepPos + 1}/6 [E]`, st.x, ay + 3);
       }
 
       if (st.flash > 0) {
@@ -3616,9 +3711,13 @@
     if (state.mode !== "playing" || !nearest) return;
 
     const st = nearest.item;
+    const required = getNextRequiredStation();
+    const isCorrect = required && st.id === required.id;
     const critical = st.faulted && st.hp < 0.3;
-    const accent = critical ? "#fb7185" : st.color;
-    const actionLabel = st.faulted ? `REPAIR ${st.label}` : `INSPECT ${st.label}`;
+    const accent = !isCorrect ? "#fb7185" : critical ? "#fb7185" : st.color;
+    const actionLabel = isCorrect
+      ? `REPAIR ${st.label} (${state.repairOrderIndex + 1}/6)`
+      : `LOCKED • NEXT: ${required ? required.label : "NONE"}`;
 
     // Soft dashed targeting link from doctor to the targeted station's floor node
     ctx.save();
@@ -3743,33 +3842,59 @@
     ctx.fillStyle = "#38bdf8";
     ctx.fillText(`0${state.shift}`.slice(-2), 206, 30);
 
-    // Center live title / combo pill
+    // Center 6-step Repair Order Sequence Bar + Next Required System readout
+    const required = getNextRequiredStation();
+    const seqStartX = 272;
+    const chipW = 42;
+    const chipGap = 8;
     ctx.textAlign = "center";
-    if (state.combo >= 2 && state.mode === "playing") {
-      roundRect(382, 8, 136, 28, 14);
-      ctx.fillStyle = "rgba(251, 191, 36, 0.16)";
-      ctx.fill();
-      ctx.strokeStyle = "#fbbf24";
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.font = '700 12px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = "#fde68a";
-      ctx.fillText(`COMBO x${state.combo}`, 450, 22);
-    } else {
-      ctx.font = '700 11px "Cascadia Code", Consolas, monospace';
-      ctx.fillStyle = "rgba(186, 230, 253, 0.72)";
-      ctx.fillText("USV AURORA // MED-BAY 04", 450, 22);
-    }
+    ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = required ? required.color : "#34d399";
+    ctx.fillText(
+      required
+        ? `REPAIR ORDER  •  NEXT: ${required.label} (${state.repairOrderIndex + 1}/6)`
+        : "REPAIR ORDER COMPLETE",
+      seqStartX + (6 * chipW + 5 * chipGap) / 2,
+      11
+    );
 
-    // Active faults readout
-    const faults = state.pods.reduce((acc, s) => acc + (s.faulted ? 1 : 0), 0);
+    state.repairOrder.forEach((sid, idx) => {
+      const s = getStation(sid);
+      if (!s) return;
+      const cx = seqStartX + idx * (chipW + chipGap);
+      const cy = 20;
+      const done = idx < state.repairOrderIndex;
+      const active = idx === state.repairOrderIndex;
+
+      roundRect(cx, cy, chipW, 18, 5);
+      ctx.fillStyle = done
+        ? "rgba(52, 211, 153, 0.2)"
+        : active
+          ? s.dark
+          : "rgba(10, 20, 38, 0.85)";
+      ctx.fill();
+      ctx.strokeStyle = done ? "#34d399" : active ? s.color : "rgba(126, 163, 196, 0.26)";
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.stroke();
+
+      ctx.font = '700 8.5px "Cascadia Code", Consolas, monospace';
+      ctx.fillStyle = done ? "#6ee7b7" : active ? s.color : "rgba(148, 163, 184, 0.65)";
+      ctx.fillText(done ? `✓${s.shortCode}` : s.shortCode, cx + chipW / 2, cy + 9.5);
+
+      if (idx < state.repairOrder.length - 1) {
+        ctx.fillStyle = done ? "#34d399" : "rgba(126, 163, 196, 0.45)";
+        ctx.fillText("›", cx + chipW + chipGap / 2, cy + 9.5);
+      }
+    });
+
+    // Step progress counter (replaces generic FAULTS count)
     ctx.textAlign = "left";
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("FAULTS", 580, 14);
-    ctx.font = '700 14px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = faults >= 3 ? "#fb7185" : faults > 0 ? "#fbbf24" : "#34d399";
-    ctx.fillText(`${faults} / 6`, 580, 30);
+    ctx.fillText("ORDER STEP", 590, 14);
+    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = required ? required.color : "#34d399";
+    ctx.fillText(`${Math.min(state.repairOrderIndex + 1, 6)} / 6`, 590, 30);
 
     // Ship Integrity / Lives (3 glowing shields)
     ctx.textAlign = "right";
@@ -3899,7 +4024,7 @@
 
       ctx.font = '500 13px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#b4cfe8";
-      ctx.fillText("Repair all 6 ship stations before systems go offline.", 450, cardY + 184);
+      ctx.fillText("Repair all 6 ship systems strictly in sequence before failure.", 450, cardY + 184);
 
       drawHoloButton(state.buttons.start, "START SHIFT", state.hoverTarget === "btn-start", "#2dd4bf");
 
@@ -4048,6 +4173,11 @@
       interactionRange: INTERACTION_RANGE,
       nearbyStation: state.nearbyStation,
       nearbyDistance: state.nearbyDistance,
+      repairOrder: [...state.repairOrder],
+      repairOrderIndex: state.repairOrderIndex,
+      nextRequiredStation: getNextRequiredStation()?.id || null,
+      ordersCompleted: state.ordersCompleted,
+      wrongRepairs: state.wrongRepairs,
     }),
   };
 
