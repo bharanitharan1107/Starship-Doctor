@@ -12,7 +12,6 @@
   const WRONG_REPAIR_PENALTY = 5; // Exact 5-second penalty for incorrect repair attempts
   const MISSION_DURATION = 90; // 90-second countdown timer per level
   const POINTS_PER_REPAIR = 100; // Exact 100 points awarded for each correct repair
-  const HAZARD_PENALTY_SECONDS = 5; // Time penalty on colliding with a moving hazard
   const TOTAL_LEVELS = 2; // Complete Level 1 & Level 2 to achieve Mission Success
 
   // Level 1: 2-step onboarding (Power -> Oxygen).
@@ -1312,6 +1311,7 @@
   }
 
   function togglePause() {
+    if (state.levelTransition) return;
     if (state.mode === "playing") {
       state.mode = "paused";
       state.keys.clear();
@@ -1357,28 +1357,6 @@
   // ---------------------------------------------------------------------------
   // Repair Station Fault & Interaction Logic (All 6 Ship Subsystems)
   // ---------------------------------------------------------------------------
-  function triggerStationFault(forcedId = null) {
-    const healthy = state.pods.filter((s) => !s.faulted && s.cooldown <= 0);
-    if (healthy.length === 0) return false;
-
-    const st = forcedId
-      ? healthy.find((s) => s.id === forcedId) || healthy[0]
-      : pick(healthy);
-
-    const maxTime = clamp(18.5 - (state.shift - 1) * 1.1, 8.8, 18.5);
-    st.faulted = true;
-    st.hp = 1;
-    st.drainRate = 1 / maxTime;
-    st.flash = 0.4;
-    st.flashColor = st.color;
-    st.sparkTimer = 0.1;
-
-    spawnParticles(st.x, st.y - 6, st.color, 12, 95);
-    spawnFloat(st.x, st.y - (st.row === "upper" ? 56 : 44), `${st.shortCode} FAULT!`, st.color, 13);
-    AudioFX.arrive();
-    return true;
-  }
-
   function completeActiveRepair(st) {
     const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
     const earned = POINTS_PER_REPAIR;
@@ -6511,7 +6489,8 @@
       console.error("Starship Doctor: could not initialize 2D canvas context.");
       return;
     }
-    buildStaticInterior();
+    buildStaticInterior(1);
+    buildLevelHazards(1);
     setupCanvasResolution();
     seedTitlePreview();
     syncButtons();
