@@ -9,6 +9,7 @@
   const STORAGE_KEY = "starship_doctor_highscore_v1";
   const MAX_DT = 0.05;
   const INTERACTION_RANGE = 88;
+  const WRONG_REPAIR_PENALTY = 5; // Exact 5-second penalty for incorrect repair attempts
 
   // Predefined 6-step repair protocols cycled as the player completes each order
   const REPAIR_SEQUENCES = [
@@ -510,7 +511,12 @@
     repairOrderIndex: 0,
     ordersCompleted: 0,
     wrongRepairs: 0,
+    penaltyTimeTotal: 0,
+    missionTimer: 90,
+    penaltyFlash: 0,
+    endReason: "SHIP INTEGRITY LOST",
     lastRejectedStation: null,
+    alertBanner: null, // { type, title, message, timer, duration }
     buttons: {
       start: { x: 350, y: 342, w: 200, h: 46 },
       resume: { x: 350, y: 266, w: 200, h: 44 },
@@ -605,11 +611,31 @@
     AudioFX.arrive();
   }
 
+  function pushAlert(type, title, message, duration = 2.8, priority = false) {
+    // Keep urgent error/emergency warnings visible above calm mission updates
+    if (
+      !priority &&
+      state.alertBanner &&
+      (state.alertBanner.type === "error" || state.alertBanner.type === "emergency") &&
+      state.alertBanner.timer > 0.6
+    ) {
+      return;
+    }
+    state.alertBanner = {
+      type,
+      title,
+      message,
+      timer: duration,
+      duration,
+    };
+  }
+
   function loadRepairProtocol(protocolIdx, announce = false) {
     const seq = REPAIR_SEQUENCES[protocolIdx % REPAIR_SEQUENCES.length];
     state.repairOrder = [...seq];
     state.repairOrderIndex = 0;
     state.lastRejectedStation = null;
+    state.missionTimer = clamp(90 - protocolIdx * 8, 60, 90);
 
     state.pods.forEach((st) => {
       st.faulted = false;
@@ -624,7 +650,13 @@
 
     const first = getNextRequiredStation();
     if (announce && first) {
-      spawnFloat(450, 178, `PROTOCOL ${protocolIdx + 1} START`, "#34d399", 17);
+      pushAlert(
+        "mission",
+        `MISSION UPDATE  •  PROTOCOL ${protocolIdx + 1}`,
+        `Restore 6 systems in order — start with ${first.label} (${state.missionTimer.toFixed(0)}s).`,
+        3.5,
+        true
+      );
     }
     if (first) activateRequiredStation(first);
   }
@@ -794,14 +826,18 @@
 
     state.ordersCompleted = 0;
     state.wrongRepairs = 0;
+    state.penaltyTimeTotal = 0;
+    state.penaltyFlash = 0;
+    state.endReason = "SHIP INTEGRITY LOST";
     state.lastRejectedStation = null;
+    state.alertBanner = null;
     state.activeRepair = null;
     state.repairBeams.length = 0;
     state.sparkStreaks.length = 0;
     state.shockwaves.length = 0;
 
     // Load predefined Protocol 1 (Power -> Reactor -> Oxygen -> Life Support -> Navigation -> Comms)
-    loadRepairProtocol(0, false);
+    loadRepairProtocol(0, true);
     syncButtons();
   }
 
@@ -822,8 +858,10 @@
     syncButtons();
   }
 
-  function endGame() {
+  function endGame(reason = "SHIP INTEGRITY LOST") {
     state.mode = "gameover";
+    state.endReason = reason;
+    state.activeRepair = null;
     state.keys.clear();
     state.doctor.autoTarget = null;
     if (state.score > state.highScore) {
@@ -905,9 +943,25 @@
       spawnFloat(450, 194, "PROTOCOL COMPLETE! +300", "#fbbf24", 18);
       AudioFX.start();
       loadRepairProtocol(state.ordersCompleted, false);
+      const firstNext = getNextRequiredStation();
+      pushAlert(
+        "mission",
+        "MISSION COMPLETE  •  +300 BONUS",
+        `Protocol ${state.ordersCompleted} secured! Starting Protocol ${state.ordersCompleted + 1}: ${firstNext ? firstNext.label : "READY"}.`,
+        3.6,
+        true
+      );
     } else {
+      const nextSt = getNextRequiredStation();
       AudioFX.heal(state.combo);
-      activateRequiredStation(getNextRequiredStation());
+      activateRequiredStation(nextSt);
+      pushAlert(
+        "success",
+        `REPAIR CONFIRMED  •  +${earned} PTS`,
+        `${st.label} is ONLINE! Next required: ${nextSt ? `${nextSt.label} (${state.repairOrderIndex + 1}/6)` : "COMPLETE"}.`,
+        2.6,
+        false
+      );
     }
 
     if (state.score > state.highScore) {
@@ -920,22 +974,26 @@
     const beamTargetY = st.row === "upper" ? st.y + 6 : st.y - 8;
     const required = getNextRequiredStation();
 
-    // Strictly enforce the predefined repair order — reject wrong-order attempts!
+    // Strictly enforce the predefined repair order — reject wrong-order attempts with 5s penalty!
     if (!required || st.id !== required.id) {
       state.combo = 0;
       state.wrongRepairs += 1;
+      state.penaltyTimeTotal += WRONG_REPAIR_PENALTY;
+      state.missionTimer = Math.max(0, state.missionTimer - WRONG_REPAIR_PENALTY);
+      state.penaltyFlash = 1.0;
       state.lastRejectedStation = st.id;
       st.flash = 0.5;
       st.flashColor = "#fb7185";
-      triggerShake(5.5, 0.19);
-      spawnSparks(st.x, beamTargetY, "#fb7185", 10, 180);
+      triggerShake(6.5, 0.22);
+      spawnSparks(st.x, beamTargetY, "#fb7185", 12, 190);
       spawnFloat(
         st.x,
         st.y - (st.row === "upper" ? 64 : 50),
-        "WRONG ORDER!",
+        `WRONG ORDER! -${WRONG_REPAIR_PENALTY}s`,
         "#fb7185",
         14
       );
+      spawnFloat(190, 56, `-${WRONG_REPAIR_PENALTY}s`, "#fb7185", 14);
       if (required) {
         spawnFloat(
           st.x,
@@ -945,7 +1003,18 @@
           12
         );
       }
+      pushAlert(
+        "error",
+        `INCORRECT ORDER  •  -${WRONG_REPAIR_PENALTY}s PENALTY`,
+        `Rejected ${st.label}. Repair ${required ? required.label : "NONE"} first!`,
+        3.2,
+        true
+      );
       AudioFX.wrong();
+
+      if (state.missionTimer <= 0) {
+        endGame("MISSION TIME EXPIRED");
+      }
       return false;
     }
 
@@ -1249,9 +1318,16 @@
       }
     }
 
-    // Screen shake & flash decay
+    // Screen shake, penalty flash & alert banner decay
     if (state.interactNoticeCooldown > 0) {
       state.interactNoticeCooldown = Math.max(0, state.interactNoticeCooldown - dt);
+    }
+    if (state.penaltyFlash > 0) {
+      state.penaltyFlash = Math.max(0, state.penaltyFlash - dt * 1.4);
+    }
+    if (state.alertBanner) {
+      state.alertBanner.timer -= dt;
+      if (state.alertBanner.timer <= 0) state.alertBanner = null;
     }
     if (state.shakeTime > 0) {
       state.shakeTime = Math.max(0, state.shakeTime - dt);
@@ -1466,6 +1542,13 @@
       if (sw.life <= 0) state.shockwaves.splice(i, 1);
     }
 
+    // Mission countdown timer ticks during active play
+    state.missionTimer = Math.max(0, state.missionTimer - dt);
+    if (state.missionTimer <= 0) {
+      endGame("MISSION TIME EXPIRED");
+      return;
+    }
+
     // Decay active repair laser beams
     for (let i = state.repairBeams.length - 1; i >= 0; i--) {
       state.repairBeams[i].life -= dt;
@@ -1535,9 +1618,16 @@
         spawnParticles(st.x, st.y, "#fb7185", 26, 170);
         spawnFloat(st.x, st.y - (st.row === "upper" ? 50 : 40), `${st.shortCode} OFFLINE!`, "#fb7185", 16);
         AudioFX.criticalFail();
+        pushAlert(
+          "emergency",
+          "EMERGENCY ALERT  •  SYSTEM FAILURE",
+          `${st.label} went offline! Ship integrity -1 (${state.lives} remaining).`,
+          3.4,
+          true
+        );
 
         if (state.lives <= 0) {
-          endGame();
+          endGame("SHIP INTEGRITY LOST");
           return;
         }
         // Re-arm the required step so the repair sequence never deadlocks
@@ -4157,26 +4247,34 @@
     ctx.textAlign = "left";
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("SCORE", 22, 14);
-    ctx.font = '700 16px "Cascadia Code", Consolas, monospace';
+    ctx.fillText("SCORE", 18, 14);
+    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#f0f9ff";
-    ctx.fillText(String(state.score).padStart(5, "0"), 22, 30);
+    ctx.fillText(String(state.score).padStart(5, "0"), 18, 30);
 
     // Fixed count
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("FIXED", 122, 14);
-    ctx.font = '700 16px "Cascadia Code", Consolas, monospace';
+    ctx.fillText("FIXED", 96, 14);
+    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "#34d399";
-    ctx.fillText(String(state.saved), 122, 30);
+    ctx.fillText(String(state.saved), 96, 30);
 
-    // Shift level
+    // Mission countdown timer (flashes crimson on -5s penalty or low time < 15s)
+    const lowTime = state.missionTimer <= 15;
+    const penPulse = state.penaltyFlash > 0;
     ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#7ea3c4";
-    ctx.fillText("SHIFT", 206, 14);
-    ctx.font = '700 16px "Cascadia Code", Consolas, monospace';
-    ctx.fillStyle = "#38bdf8";
-    ctx.fillText(`0${state.shift}`.slice(-2), 206, 30);
+    ctx.fillStyle = penPulse ? "#fb7185" : "#7ea3c4";
+    ctx.fillText(penPulse ? "PENALTY -5s" : "TIME", 160, 14);
+    ctx.font = '700 15px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = penPulse
+      ? "#fda4af"
+      : lowTime && Math.sin(state.time * 12) > 0
+        ? "#fb7185"
+        : lowTime
+          ? "#fbbf24"
+          : "#38bdf8";
+    ctx.fillText(`${state.missionTimer.toFixed(1)}s`, 160, 30);
 
     // Center 6-step Repair Order Sequence Bar + Next Required System readout
     const required = getNextRequiredStation();
@@ -4255,6 +4353,84 @@
     }
 
     ctx.textBaseline = "alphabetic";
+  }
+
+  function drawAlertBanner() {
+    if (state.mode !== "playing") return;
+
+    // Show explicit alert banner, OR persistent emergency alert if a station/timer is critical
+    let banner = state.alertBanner;
+    const required = getNextRequiredStation();
+    const isCriticalStation = required && required.faulted && required.hp < 0.3;
+    const isLowTime = state.missionTimer <= 15;
+
+    if (!banner && (isCriticalStation || isLowTime)) {
+      banner = {
+        type: "emergency",
+        title: "EMERGENCY ALERT",
+        message: isCriticalStation
+          ? `${required.label} critical (${Math.max(1, Math.round(required.hp * 100))}%) — repair immediately!`
+          : `Low mission timer (${state.missionTimer.toFixed(1)}s) — finish repair sequence!`,
+        timer: 1,
+        duration: 1,
+      };
+    }
+    if (!banner) return;
+
+    const palette = {
+      emergency: { accent: "#fb7185", bg: "rgba(42, 8, 18, 0.92)", icon: "!" },
+      error: { accent: "#f43f5e", bg: "rgba(40, 10, 22, 0.94)", icon: "✕" },
+      success: { accent: "#34d399", bg: "rgba(6, 34, 28, 0.92)", icon: "✓" },
+      mission: { accent: "#38bdf8", bg: "rgba(7, 22, 42, 0.92)", icon: "◆" },
+    };
+    const style = palette[banner.type] || palette.mission;
+
+    // Smooth slide-in & fade-out alpha
+    const elapsed = banner.duration - banner.timer;
+    const fadeIn = clamp(elapsed / 0.14, 0, 1);
+    const fadeOut = banner.duration > 1 ? clamp(banner.timer / 0.35, 0, 1) : 1;
+    const alpha = Math.min(fadeIn, fadeOut);
+    const pulse = banner.type === "emergency" ? 0.5 + 0.5 * Math.sin(state.time * 12) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const bw = 490;
+    const bh = 42;
+    const bx = (WIDTH - bw) / 2;
+    const by = 60 - (1 - fadeIn) * 8;
+
+    ctx.shadowColor = style.accent;
+    ctx.shadowBlur = banner.type === "emergency" ? 10 + pulse * 10 : 8;
+    roundRect(bx, by, bw, bh, 10);
+    ctx.fillStyle = style.bg;
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = style.accent;
+    ctx.lineWidth = banner.type === "emergency" || banner.type === "error" ? 2 : 1.5;
+    ctx.stroke();
+
+    // Left icon chip
+    roundRect(bx + 9, by + 8, 26, 26, 6);
+    ctx.fillStyle = style.accent;
+    ctx.fill();
+    ctx.font = '800 14px "Cascadia Code", Consolas, monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#040812";
+    ctx.fillText(style.icon, bx + 22, by + 21.5);
+
+    // Title & message
+    ctx.textAlign = "left";
+    ctx.font = '800 10px "Cascadia Code", Consolas, monospace';
+    ctx.fillStyle = style.accent;
+    ctx.fillText(banner.title, bx + 46, by + 14);
+
+    ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
+    ctx.fillStyle = "#f0f9ff";
+    ctx.fillText(banner.message, bx + 46, by + 29);
+
+    ctx.textBaseline = "alphabetic";
+    ctx.restore();
   }
 
   function drawParticlesAndFloats() {
@@ -4381,7 +4557,7 @@
     } else if (state.mode === "gameover") {
       ctx.font = '600 11px "Cascadia Code", Consolas, monospace';
       ctx.fillStyle = "#fb7185";
-      ctx.fillText("SHIP INTEGRITY LOST", 450, cardY + 52);
+      ctx.fillText(state.endReason, 450, cardY + 52);
 
       ctx.font = '800 32px "Segoe UI", system-ui, sans-serif';
       ctx.fillStyle = "#f0f9ff";
@@ -4447,6 +4623,7 @@
     drawDebugColliders();
     drawParticlesAndFloats();
     drawTopHUD();
+    drawAlertBanner();
 
     // Subtle full-screen scanline texture for crisp sci-fi feel
     ctx.fillStyle = "rgba(255, 255, 255, 0.015)";
@@ -4516,6 +4693,10 @@
       nextRequiredStation: getNextRequiredStation()?.id || null,
       ordersCompleted: state.ordersCompleted,
       wrongRepairs: state.wrongRepairs,
+      penaltySeconds: WRONG_REPAIR_PENALTY,
+      penaltyTimeTotal: state.penaltyTimeTotal,
+      missionTimer: Number(state.missionTimer.toFixed(1)),
+      activeAlert: state.alertBanner ? state.alertBanner.type : null,
       activeRepair: state.activeRepair
         ? {
             stationId: state.activeRepair.stationId,
