@@ -1,0 +1,298 @@
+:root {
+  --bg-deep: #040914;
+  --bg-mid: #0a1428;
+  --panel: rgba(9, 20, 38, 0.88);
+  --panel-border: rgba(56, 189, 248, 0.34);
+  --cyan: #38bdf8;
+  --teal: #2dd4bf;
+  --emerald: #34d399;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --text: #e2f1ff;
+  --text-dim: #7ea3c4;
+  --font-ui: "Segoe UI", "Trebuchet MS", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Code", "Consolas", "SFMono-Regular", ui-monospace, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(56, 189, 248, 0.14), transparent 42%),
+    radial-gradient(circle at 82% 85%, rgba(45, 212, 191, 0.11), transparent 44%),
+    radial-gradient(ellipse at center, #0c1a33 0%, var(--bg-mid) 45%, var(--bg-deep) 100%);
+  color: var(--text);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Subtle futuristic background atmosphere */
+.ambient-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.045) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.72) 25%, transparent 90%);
+  z-index: 0;
+}
+
+.ambient-stars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(1.5px 1.5px at 12% 24%, rgba(226, 241, 255, 0.65), transparent),
+    radial-gradient(1px 1px at 28% 72%, rgba(56, 189, 248, 0.6), transparent),
+    radial-gradient(1.5px 1.5px at 47% 14%, rgba(226, 241, 255, 0.5), transparent),
+    radial-gradient(1px 1px at 66% 36%, rgba(45, 212, 191, 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 84% 18%, rgba(226, 241, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 91% 68%, rgba(56, 189, 248, 0.55), transparent),
+    radial-gradient(1.5px 1.5px at 18% 88%, rgba(226, 241, 255, 0.45), transparent),
+    radial-gradient(1px 1px at 74% 84%, rgba(251, 191, 36, 0.4), transparent);
+  opacity: 0.85;
+  z-index: 0;
+}
+
+/* Centered single-screen cockpit shell */
+.shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.frame-header {
+  width: min(924px, calc(100vw - 32px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 6px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--teal);
+  box-shadow: 0 0 12px var(--teal), 0 0 22px rgba(45, 212, 191, 0.55);
+  animation: beaconPulse 2.4s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #f0f9ff;
+  text-shadow: 0 0 16px rgba(56, 189, 248, 0.45);
+  white-space: nowrap;
+}
+
+.deck-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  color: var(--cyan);
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.hud-btn {
+  appearance: none;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--text);
+  background: rgba(12, 28, 52, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 6px;
+  padding: 5px 11px;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+}
+
+.hud-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--cyan);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+}
+
+.hud-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.hud-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Spaceship bulkhead bezel around the 900x540 canvas */
+.viewport-frame {
+  position: relative;
+  padding: 10px;
+  border-radius: 14px;
+  background:
+    linear-gradient(155deg, rgba(22, 42, 72, 0.92), rgba(7, 15, 29, 0.96));
+  border: 1px solid var(--panel-border);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.7),
+    0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+    0 0 36px rgba(56, 189, 248, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--cyan);
+  pointer-events: none;
+  opacity: 0.85;
+  z-index: 2;
+}
+
+.corner.tl {
+  top: -1px;
+  left: -1px;
+  border-right: none;
+  border-bottom: none;
+  border-top-left-radius: 14px;
+}
+
+.corner.tr {
+  top: -1px;
+  right: -1px;
+  border-left: none;
+  border-bottom: none;
+  border-top-right-radius: 14px;
+}
+
+.corner.bl {
+  bottom: -1px;
+  left: -1px;
+  border-right: none;
+  border-top: none;
+  border-bottom-left-radius: 14px;
+}
+
+.corner.br {
+  bottom: -1px;
+  right: -1px;
+  border-left: none;
+  border-top: none;
+  border-bottom-right-radius: 14px;
+}
+
+#gameCanvas {
+  display: block;
+  width: min(900px, calc(100vw - 56px), calc((100vh - 122px) * (900 / 540)));
+  height: auto;
+  aspect-ratio: 900 / 540;
+  border-radius: 8px;
+  background: #06101f;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.6) inset;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.frame-footer {
+  width: min(924px, calc(100vw - 32px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 18px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}
+
+.frame-footer kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #dff4ff;
+  background: rgba(15, 34, 62, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-right: 2px;
+}
+
+@keyframes beaconPulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.86);
+  }
+}
+
+@media (max-width: 640px) {
+  .deck-tag {
+    display: none;
+  }
+
+  .brand h1 {
+    font-size: 0.92rem;
+    letter-spacing: 0.14em;
+  }
+
+  .shell {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .frame-footer {
+    font-size: 0.66rem;
+    gap: 6px 12px;
+  }
+}
