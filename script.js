@@ -215,26 +215,151 @@
   const pauseBtn = document.getElementById("pauseBtn");
 
   // ---------------------------------------------------------------------------
-  // Synthesized Web Audio (Zero External Assets)
+  // Synthesized Web Audio: Sci-Fi Ambience + Full Event SFX (Zero External Assets)
   // ---------------------------------------------------------------------------
+  const MUTE_STORAGE_KEY = "starship_doctor_muted_v1";
+
+  function loadMutePref() {
+    try {
+      return localStorage.getItem(MUTE_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function saveMutePref(muted) {
+    try {
+      localStorage.setItem(MUTE_STORAGE_KEY, muted ? "1" : "0");
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
   const AudioFX = {
     ctx: null,
-    muted: false,
+    masterGain: null,
+    ambienceGain: null,
+    ambienceFilter: null,
+    ambienceStarted: false,
+    muted: loadMutePref(),
+    lastBumpAt: 0,
+    lastAlertAt: 0,
+    lastWeldAt: 0,
 
     unlock() {
-      if (this.muted) return;
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         this.ctx = new AC();
+        this.masterGain = this.ctx.createGain();
+        this.masterGain.gain.value = this.muted ? 0 : 1;
+        this.masterGain.connect(this.ctx.destination);
       }
       if (this.ctx.state === "suspended") {
         this.ctx.resume().catch(() => {});
       }
+      if (!this.ambienceStarted && this.ctx) {
+        this.startAmbience();
+      }
+      this.applyMuteState();
+    },
+
+    applyMuteState() {
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1, now, 0.04);
+    },
+
+    setMuted(flag) {
+      this.muted = Boolean(flag);
+      saveMutePref(this.muted);
+      if (!this.muted) this.unlock();
+      this.applyMuteState();
+    },
+
+    startAmbience() {
+      if (this.ambienceStarted || !this.ctx || !this.masterGain) return;
+      this.ambienceStarted = true;
+
+      const ambGain = this.ctx.createGain();
+      ambGain.gain.value = 0.0001;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 180;
+      filter.Q.value = 2.0;
+
+      // Dual detuned starship engine drone oscillators
+      const osc1 = this.ctx.createOscillator();
+      osc1.type = "sine";
+      osc1.frequency.value = 52;
+      const osc2 = this.ctx.createOscillator();
+      osc2.type = "triangle";
+      osc2.frequency.value = 78.2;
+      const osc2Gain = this.ctx.createGain();
+      osc2Gain.gain.value = 0.25;
+
+      // Gentle slow LFO breathing on filter cutoff
+      const lfo = this.ctx.createOscillator();
+      lfo.type = "sine";
+      lfo.frequency.value = 0.16;
+      const lfoGain = this.ctx.createGain();
+      lfoGain.gain.value = 42;
+      lfo.connect(lfoGain);
+      lfoGain.connect(filter.frequency);
+
+      // Soft filtered bridge ventilation air hiss
+      const bufSize = this.ctx.sampleRate * 2;
+      const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < bufSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      const noise = this.ctx.createBufferSource();
+      noise.buffer = noiseBuf;
+      noise.loop = true;
+      const band = this.ctx.createBiquadFilter();
+      band.type = "bandpass";
+      band.frequency.value = 420;
+      band.Q.value = 0.9;
+      const noiseGain = this.ctx.createGain();
+      noiseGain.gain.value = 0.08;
+
+      osc1.connect(filter);
+      osc2.connect(osc2Gain);
+      osc2Gain.connect(filter);
+      filter.connect(ambGain);
+      noise.connect(band);
+      band.connect(noiseGain);
+      noiseGain.connect(ambGain);
+      ambGain.connect(this.masterGain);
+
+      osc1.start();
+      osc2.start();
+      lfo.start();
+      noise.start();
+
+      this.ambienceGain = ambGain;
+      this.ambienceFilter = filter;
+    },
+
+    updateAmbience(mode, isEmergency) {
+      if (!this.ctx || !this.ambienceGain || !this.ambienceFilter) return;
+      const now = this.ctx.currentTime;
+      const targetVol = this.muted
+        ? 0
+        : mode === "playing"
+          ? (isEmergency ? 0.07 : 0.052)
+          : mode === "paused"
+            ? 0.018
+            : 0.032;
+      const targetFreq = isEmergency ? 265 : 175;
+      this.ambienceGain.gain.setTargetAtTime(targetVol, now, 0.25);
+      this.ambienceFilter.frequency.setTargetAtTime(targetFreq, now, 0.3);
     },
 
     tone(freq, endFreq, duration, type = "sine", volume = 0.08, delay = 0) {
-      if (this.muted || !this.ctx || this.ctx.state !== "running") return;
+      if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
       const now = this.ctx.currentTime + delay;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
@@ -247,14 +372,61 @@
       gain.gain.linearRampToValueAtTime(volume, now + 0.012);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.masterGain);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     },
 
+    noiseBurst(duration = 0.07, filterFreq = 900, volume = 0.05) {
+      if (this.muted || !this.ctx || !this.masterGain || this.ctx.state !== "running") return;
+      const len = Math.max(1, Math.floor(this.ctx.sampleRate * duration));
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = "bandpass";
+      filt.frequency.value = filterFreq;
+      filt.Q.value = 1.4;
+      const g = this.ctx.createGain();
+      g.gain.value = volume;
+      src.connect(filt);
+      filt.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+    },
+
+    footstep() {
+      // Subtle magnetized-boot metallic deck tap
+      this.tone(155, 88, 0.045, "triangle", 0.032);
+      this.noiseBurst(0.03, 1400, 0.016);
+    },
+
+    wallBump() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastBumpAt < 0.28) return;
+      this.lastBumpAt = now;
+      this.tone(110, 58, 0.08, "triangle", 0.045);
+    },
+
+    repairStart() {
+      this.tone(420, 680, 0.09, "triangle", 0.075, 0);
+      this.tone(680, 920, 0.08, "sine", 0.05, 0.05);
+    },
+
+    repairTick() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastWeldAt < 0.085) return;
+      this.lastWeldAt = now;
+      this.noiseBurst(0.04, 2400 + Math.random() * 800, 0.028);
+      this.tone(620 + Math.random() * 240, 880, 0.04, "sine", 0.018);
+    },
+
     pickup() {
-      this.tone(440, 660, 0.09, "triangle", 0.08);
-      this.tone(660, 880, 0.08, "sine", 0.05, 0.05);
+      this.repairStart();
     },
 
     clear() {
@@ -262,15 +434,31 @@
     },
 
     heal(combo) {
-      const pitchBoost = Math.min(combo, 6) * 28;
-      this.tone(523.25 + pitchBoost, 523.25 + pitchBoost, 0.14, "sine", 0.09, 0);
+      const pitchBoost = Math.min(combo, 6) * 24;
+      this.tone(523.25 + pitchBoost, 523.25 + pitchBoost, 0.14, "sine", 0.085, 0);
       this.tone(659.25 + pitchBoost, 659.25 + pitchBoost, 0.16, "triangle", 0.07, 0.06);
-      this.tone(783.99 + pitchBoost, 1046.5 + pitchBoost, 0.22, "sine", 0.08, 0.12);
+      this.tone(783.99 + pitchBoost, 1046.5 + pitchBoost, 0.24, "sine", 0.08, 0.12);
+      this.tone(1046.5 + pitchBoost, 1318.5 + pitchBoost, 0.2, "sine", 0.045, 0.18);
     },
 
     wrong() {
       this.tone(200, 140, 0.16, "sawtooth", 0.06, 0);
       this.tone(160, 110, 0.18, "sawtooth", 0.05, 0.1);
+    },
+
+    hazardHit() {
+      this.noiseBurst(0.16, 1900, 0.09);
+      this.tone(340, 82, 0.24, "sawtooth", 0.085, 0);
+      this.tone(120, 48, 0.28, "square", 0.05, 0.04);
+    },
+
+    emergencyAlert() {
+      if (!this.ctx) return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastAlertAt < 2.2) return;
+      this.lastAlertAt = now;
+      this.tone(860, 620, 0.14, "sawtooth", 0.045, 0);
+      this.tone(860, 620, 0.14, "sawtooth", 0.045, 0.2);
     },
 
     criticalFail() {
@@ -281,6 +469,13 @@
     arrive() {
       this.tone(580, 740, 0.07, "sine", 0.045, 0);
       this.tone(740, 740, 0.09, "sine", 0.035, 0.08);
+    },
+
+    missionComplete() {
+      this.tone(523.25, 523.25, 0.14, "triangle", 0.09, 0);
+      this.tone(659.25, 659.25, 0.14, "triangle", 0.09, 0.1);
+      this.tone(783.99, 783.99, 0.16, "triangle", 0.09, 0.2);
+      this.tone(1046.5, 1046.5, 0.36, "sine", 0.1, 0.3);
     },
 
     start() {
@@ -873,7 +1068,7 @@
   function syncButtons() {
     pauseBtn.disabled = state.mode !== "playing" && state.mode !== "paused";
     pauseBtn.textContent = state.mode === "paused" ? "RESUME" : "PAUSE";
-    muteBtn.textContent = AudioFX.muted ? "SFX: OFF" : "SFX: ON";
+    muteBtn.textContent = AudioFX.muted ? "AUDIO: OFF" : "AUDIO: ON";
     muteBtn.setAttribute("aria-pressed", String(AudioFX.muted));
   }
 
@@ -1041,7 +1236,7 @@
           2.8,
           true
         );
-        AudioFX.wrong();
+        AudioFX.hazardHit();
 
         if (state.lives <= 0) {
           endGame("HEALTH DEPLETED");
@@ -1108,8 +1303,7 @@
   }
 
   function toggleMute() {
-    AudioFX.muted = !AudioFX.muted;
-    if (!AudioFX.muted) AudioFX.unlock();
+    AudioFX.setMuted(!AudioFX.muted);
     syncButtons();
   }
 
@@ -1208,9 +1402,7 @@
         s.activationAnim = 1;
         spawnShockwave(s.x, s.y, s.color, 110);
       });
-      AudioFX.start();
-
-      // Capture summary before advancing to the dedicated Mission Completed screen
+      AudioFX.missionComplete();
       const nextSeq = REPAIR_SEQUENCES[state.ordersCompleted % REPAIR_SEQUENCES.length];
       const nextFirst = getStation(nextSeq[0]);
       state.completedSummary = {
@@ -1692,6 +1884,15 @@
       return;
     }
 
+    // Dynamically modulate sci-fi background ambience volume/tone
+    const criticalNow = hasCriticalPatient() || state.missionTimer <= 15;
+    AudioFX.updateAmbience(state.mode, criticalNow || isAdvancedEnvironment());
+
+    // Rate-limited sci-fi emergency klaxon pulse while critical during active play
+    if (state.mode === "playing" && criticalNow) {
+      AudioFX.emergencyAlert();
+    }
+
     // Always run gentle idle breathing animation even on title/pause/gameover
     state.doctor.idlePhase += dt;
 
@@ -1818,6 +2019,11 @@
     const prevY = doc.y;
     moveDoctorWithCollisions(doc.vx * dt, doc.vy * dt);
 
+    // Subtle metallic thud when bumping into solid walls, barriers, or machinery
+    if (doc.colliding && currentSpeed > 90) {
+      AudioFX.wallBump();
+    }
+
     // If auto-walk (click / 1-6) is physically blocked by a solid obstacle, stop cleanly
     if (doc.autoTarget) {
       const moved = Math.hypot(doc.x - prevX, doc.y - prevY);
@@ -1837,7 +2043,7 @@
       doc.autoStuckTimer = 0;
     }
 
-    // Footstep sync puffs when sin(walkPhase) crosses zero while walking
+    // Footstep sync puffs + metallic mag-boot audio when sin(walkPhase) crosses zero while walking
     const sinNow = Math.sin(doc.walkPhase);
     if (
       doc.moveBlend > 0.35 &&
@@ -1845,6 +2051,7 @@
     ) {
       const footSide = sinNow >= 0 ? 1 : -1;
       doc.squashVel -= 0.72;
+      AudioFX.footstep();
       state.particles.push({
         x: doc.x + footSide * 6,
         y: doc.y + 2,
@@ -1941,6 +2148,7 @@
         if (state.activeRepair.sparkTimer <= 0) {
           state.activeRepair.sparkTimer = 0.045;
           spawnSparks(targetSt.x + rand(-8, 8), hitY + rand(-5, 5), targetSt.color, 3, 210);
+          AudioFX.repairTick();
         }
         if (state.activeRepair.progress >= 1) {
           const doneSt = targetSt;
@@ -6079,7 +6287,9 @@
       environment: isAdvancedEnvironment() ? "advanced" : "standard",
       transitioning: Boolean(state.levelTransition),
       hazardCount: state.hazards.length,
+    // Always expose current audio muted state
       hazardHits: state.hazardHits,
+      audioMuted: AudioFX.muted,
       interactionRange: INTERACTION_RANGE,
       nearbyStation: state.nearbyStation,
       nearbyDistance: state.nearbyDistance,
