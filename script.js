@@ -227,6 +227,28 @@
 
   const shootingStars = [];
 
+  // Floating atmospheric cold-mist motes drifting under overhead bay lights
+  const ambientMotes = Array.from({ length: 26 }, () => ({
+    x: rand(40, WIDTH - 40),
+    y: rand(162, 444),
+    r: rand(0.7, 1.8),
+    vx: rand(-8, 12),
+    vy: rand(-7, 5),
+    alpha: rand(0.08, 0.28),
+    phase: rand(0, Math.PI * 2),
+  }));
+
+  // Rising bubbles inside the left bio-coolant reactor tube
+  const coolantBubbles = Array.from({ length: 12 }, () => ({
+    x: rand(-9, 9),
+    y: rand(0, 62),
+    r: rand(1.1, 2.8),
+    speed: rand(14, 34),
+  }));
+
+  // Pre-rendered static spaceship interior (walls, floors, grates, machinery frames)
+  let staticInteriorCanvas = null;
+
   const state = {
     mode: "title", // "title" | "playing" | "paused" | "gameover"
     time: 0,
@@ -854,6 +876,23 @@
       if (ss.life <= 0) shootingStars.splice(i, 1);
     }
 
+    // Update ambient mist motes & reactor bubbles
+    for (const m of ambientMotes) {
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      if (m.x < 32) m.x = WIDTH - 32;
+      if (m.x > WIDTH - 32) m.x = 32;
+      if (m.y < 160) m.y = 444;
+      if (m.y > 446) m.y = 160;
+    }
+    for (const b of coolantBubbles) {
+      b.y -= b.speed * dt;
+      if (b.y < 0) {
+        b.y = 62;
+        b.x = rand(-9, 9);
+      }
+    }
+
     // Screen shake & flash decay
     if (state.shakeTime > 0) {
       state.shakeTime = Math.max(0, state.shakeTime - dt);
@@ -985,55 +1024,626 @@
   // ---------------------------------------------------------------------------
   // Rendering — Futuristic Spaceship Med-Bay (900x540)
   // ---------------------------------------------------------------------------
-  function drawBackground() {
-    // Deep hull interior base
-    const wallGrad = ctx.createLinearGradient(0, 0, 0, HEIGHT);
-    wallGrad.addColorStop(0, "#071122");
-    wallGrad.addColorStop(0.32, "#0d1f3a");
-    wallGrad.addColorStop(0.58, "#0f243f");
-    wallGrad.addColorStop(0.62, "#09172b");
-    wallGrad.addColorStop(1, "#050d1a");
-    ctx.fillStyle = wallGrad;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  function roundedPath(c, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + radius, y);
+    c.arcTo(x + w, y, x + w, y + h, radius);
+    c.arcTo(x + w, y + h, x, y + h, radius);
+    c.arcTo(x, y + h, x, y, radius);
+    c.arcTo(x, y, x + w, y, radius);
+    c.closePath();
+  }
 
-    // Panoramic deep-space observation window
-    const winX = 28;
-    const winY = 48;
-    const winW = WIDTH - 56;
-    const winH = 104;
+  function drawRivet(c, x, y, r = 1.6) {
+    c.fillStyle = "rgba(2, 6, 14, 0.85)";
+    c.beginPath();
+    c.arc(x + 0.5, y + 0.7, r, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#3a5170";
+    c.beginPath();
+    c.arc(x, y, r * 0.82, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "rgba(203, 224, 245, 0.45)";
+    c.beginPath();
+    c.arc(x - r * 0.25, y - r * 0.25, r * 0.34, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  function drawHazardStripe(c, x, y, w, h, stripeW = 10, darkCol = "#090f1a", warnCol = "rgba(245, 158, 11, 0.72)") {
+    c.save();
+    c.beginPath();
+    c.rect(x, y, w, h);
+    c.clip();
+    c.fillStyle = darkCol;
+    c.fillRect(x, y, w, h);
+    c.fillStyle = warnCol;
+    for (let sx = x - h - stripeW; sx < x + w + h; sx += stripeW * 2) {
+      c.beginPath();
+      c.moveTo(sx, y + h);
+      c.lineTo(sx + stripeW, y + h);
+      c.lineTo(sx + stripeW + h, y);
+      c.lineTo(sx + h, y);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function buildStaticInterior() {
+    const off = document.createElement("canvas");
+    off.width = WIDTH;
+    off.height = HEIGHT;
+    const c = off.getContext("2d");
+
+    // -----------------------------------------------------------------------
+    // 1. Dark Gunmetal Bulkhead Base (with transparent cutout for space view)
+    // -----------------------------------------------------------------------
+    const wallGrad = c.createLinearGradient(0, 44, 0, 326);
+    wallGrad.addColorStop(0, "#0b1322");
+    wallGrad.addColorStop(0.28, "#0f1b2e");
+    wallGrad.addColorStop(0.58, "#0c1626");
+    wallGrad.addColorStop(1, "#060c16");
+    c.fillStyle = wallGrad;
+    c.fillRect(0, 44, WIDTH, 282);
+
+    // Subtle horizontal brushed-metal wall grain
+    for (let y = 46; y < 326; y += 3) {
+      c.fillStyle = y % 6 === 0 ? "rgba(255, 255, 255, 0.015)" : "rgba(0, 0, 0, 0.06)";
+      c.fillRect(0, y, WIDTH, 1);
+    }
+
+    // Punch transparent observation window aperture (x=40..860, y=54..148)
+    const winX = 40;
+    const winY = 54;
+    const winW = WIDTH - 80;
+    const winH = 94;
+
+    c.save();
+    c.globalCompositeOperation = "destination-out";
+    roundedPath(c, winX, winY, winW, winH, 10);
+    c.fill();
+    c.restore();
+
+    // Heavy beveled titanium window frame & reinforced structural mullions
+    c.save();
+    roundedPath(c, winX, winY, winW, winH, 10);
+    c.strokeStyle = "#1c2d45";
+    c.lineWidth = 10;
+    c.stroke();
+    c.strokeStyle = "#040812";
+    c.lineWidth = 3;
+    c.stroke();
+    roundedPath(c, winX + 1, winY + 1, winW - 2, winH - 2, 9);
+    c.strokeStyle = "rgba(56, 189, 248, 0.34)";
+    c.lineWidth = 1.5;
+    c.stroke();
+    c.restore();
+
+    // Angled window support ribs / mullions
+    for (const mx of [296, 592]) {
+      const mGrad = c.createLinearGradient(mx, winY, mx + 14, winY);
+      mGrad.addColorStop(0, "#0a1220");
+      mGrad.addColorStop(0.5, "#1f324d");
+      mGrad.addColorStop(1, "#080f1a");
+      c.fillStyle = mGrad;
+      c.fillRect(mx, winY - 2, 14, winH + 4);
+      c.strokeStyle = "rgba(56, 189, 248, 0.16)";
+      c.lineWidth = 1;
+      c.strokeRect(mx, winY - 2, 14, winH + 4);
+      drawRivet(c, mx + 7, winY + 8, 1.4);
+      drawRivet(c, mx + 7, winY + winH - 8, 1.4);
+    }
+
+    // Subtle glass glare & corner gusset plates inside window aperture
+    c.save();
+    roundedPath(c, winX, winY, winW, winH, 10);
+    c.clip();
+    const glare = c.createLinearGradient(winX, winY, winX + 240, winY + winH);
+    glare.addColorStop(0, "rgba(186, 230, 253, 0.08)");
+    glare.addColorStop(0.4, "rgba(186, 230, 253, 0.015)");
+    glare.addColorStop(1, "rgba(0, 0, 0, 0)");
+    c.fillStyle = glare;
+    c.fillRect(winX, winY, winW, winH);
+
+    // Corner armored gussets
+    c.fillStyle = "#0e1a2c";
+    const gussets = [
+      [[winX, winY], [winX + 26, winY], [winX, winY + 26]],
+      [[winX + winW, winY], [winX + winW - 26, winY], [winX + winW, winY + 26]],
+      [[winX, winY + winH], [winX + 26, winY + winH], [winX, winY + winH - 26]],
+      [[winX + winW, winY + winH], [winX + winW - 26, winY + winH], [winX + winW, winY + winH - 26]],
+    ];
+    for (const tri of gussets) {
+      c.beginPath();
+      c.moveTo(tri[0][0], tri[0][1]);
+      c.lineTo(tri[1][0], tri[1][1]);
+      c.lineTo(tri[2][0], tri[2][1]);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = "rgba(56, 189, 248, 0.2)";
+      c.lineWidth = 1;
+      c.stroke();
+    }
+
+    // Overhead draped cable arcs in upper window corners
+    c.strokeStyle = "#060b14";
+    c.lineWidth = 4;
+    c.beginPath();
+    c.moveTo(winX + 8, winY + 2);
+    c.quadraticCurveTo(winX + 80, winY + 24, winX + 150, winY - 2);
+    c.moveTo(winX + winW - 8, winY + 2);
+    c.quadraticCurveTo(winX + winW - 80, winY + 24, winX + winW - 150, winY - 2);
+    c.stroke();
+    c.strokeStyle = "rgba(56, 189, 248, 0.28)";
+    c.lineWidth = 1;
+    c.stroke();
+    c.restore();
+
+    // -----------------------------------------------------------------------
+    // 2. Ceiling Overhang Beam, Vent Louvers & Horizontal Conduit Pipes
+    // -----------------------------------------------------------------------
+    const ceilGrad = c.createLinearGradient(0, 44, 0, 56);
+    ceilGrad.addColorStop(0, "#152338");
+    ceilGrad.addColorStop(1, "#070e1a");
+    c.fillStyle = ceilGrad;
+    c.fillRect(0, 44, WIDTH, 11);
+    c.fillStyle = "rgba(56, 189, 248, 0.24)";
+    c.fillRect(0, 54, WIDTH, 1);
+
+    // Lower bulkhead ledge directly beneath window (y=149..163)
+    const ledgeGrad = c.createLinearGradient(0, 149, 0, 164);
+    ledgeGrad.addColorStop(0, "#243752");
+    ledgeGrad.addColorStop(0.4, "#121f33");
+    ledgeGrad.addColorStop(1, "#060c16");
+    c.fillStyle = ledgeGrad;
+    c.fillRect(0, 149, WIDTH, 15);
+    c.fillStyle = "rgba(56, 189, 248, 0.34)";
+    c.fillRect(28, 160, WIDTH - 56, 1.5);
+
+    // Overhead recessed vent louver grilles along ledge
+    for (const vx of [150, 415, 680]) {
+      roundedPath(c, vx, 151, 70, 7, 2);
+      c.fillStyle = "#040812";
+      c.fill();
+      for (let i = 6; i < 66; i += 6) {
+        c.fillStyle = "#1d2f49";
+        c.fillRect(vx + i, 152, 2, 5);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. Paneled Mid-Bulkhead Wall with Structural Buttresses & Rivets
+    // -----------------------------------------------------------------------
+    const wallPanels = [
+      { x: 0, w: 92 },
+      { x: 92, w: 185 },
+      { x: 277, w: 81 },
+      { x: 358, w: 184 },
+      { x: 542, w: 81 },
+      { x: 623, w: 184 },
+      { x: 807, w: 93 },
+    ];
+    for (const p of wallPanels) {
+      c.fillStyle = "rgba(255, 255, 255, 0.018)";
+      c.fillRect(p.x + 2, 165, p.w - 4, 156);
+      c.strokeStyle = "rgba(2, 6, 14, 0.8)";
+      c.lineWidth = 2;
+      c.strokeRect(p.x + 0.5, 164, p.w - 1, 159);
+      // Inner subtle bevel highlight
+      c.strokeStyle = "rgba(125, 211, 252, 0.06)";
+      c.lineWidth = 1;
+      c.strokeRect(p.x + 3, 166, p.w - 6, 155);
+      // Corner rivets
+      drawRivet(c, p.x + 7, 171, 1.3);
+      drawRivet(c, p.x + p.w - 7, 171, 1.3);
+      drawRivet(c, p.x + 7, 316, 1.3);
+      drawRivet(c, p.x + p.w - 7, 316, 1.3);
+    }
+
+    // Horizontal armored pipes running behind pods
+    for (const py of [212, 224, 304]) {
+      const pGrad = c.createLinearGradient(0, py - 3, 0, py + 4);
+      pGrad.addColorStop(0, "#334b6b");
+      pGrad.addColorStop(0.5, "#152338");
+      pGrad.addColorStop(1, "#050b14");
+      c.fillStyle = pGrad;
+      c.fillRect(84, py - 3, WIDTH - 168, 7);
+    }
+
+    // Heavy left & right vertical side wall bulkheads
+    for (const side of ["left", "right"]) {
+      const sx = side === "left" ? 0 : WIDTH - 26;
+      const sg = c.createLinearGradient(sx, 0, sx + 26, 0);
+      if (side === "left") {
+        sg.addColorStop(0, "#1c2d45");
+        sg.addColorStop(0.6, "#0d1829");
+        sg.addColorStop(1, "#050b14");
+      } else {
+        sg.addColorStop(0, "#050b14");
+        sg.addColorStop(0.4, "#0d1829");
+        sg.addColorStop(1, "#1c2d45");
+      }
+      c.fillStyle = sg;
+      c.fillRect(sx, 44, 26, 282);
+
+      // Vertical glowing side rail accents
+      c.fillStyle = "rgba(56, 189, 248, 0.25)";
+      c.fillRect(side === "left" ? 21 : WIDTH - 23, 56, 2, 258);
+
+      // Ribbed bracing segments
+      for (let ry = 66; ry < 318; ry += 38) {
+        c.fillStyle = "rgba(2, 6, 14, 0.7)";
+        c.fillRect(sx + 2, ry, 22, 3);
+        c.fillStyle = "rgba(125, 211, 252, 0.08)";
+        c.fillRect(sx + 2, ry + 3, 22, 1);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. Left Machinery Bay: Bio-Coolant Reactor & Bio-Flora Terrarium Alcove
+    // -----------------------------------------------------------------------
+    // Armored backing frame
+    roundedPath(c, 28, 174, 58, 144, 6);
+    const lMach = c.createLinearGradient(28, 174, 86, 174);
+    lMach.addColorStop(0, "#182840");
+    lMach.addColorStop(0.5, "#0e192a");
+    lMach.addColorStop(1, "#08101d");
+    c.fillStyle = lMach;
+    c.fill();
+    c.strokeStyle = "rgba(56, 189, 248, 0.28)";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Bio-coolant glass cylinder frame (fluid animated dynamically)
+    roundedPath(c, 36, 198, 24, 70, 8);
+    c.fillStyle = "#030a14";
+    c.fill();
+    c.strokeStyle = "rgba(45, 212, 191, 0.45)";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Cylinder end caps
+    roundedPath(c, 33, 192, 30, 8, 3);
+    c.fillStyle = "#223652";
+    c.fill();
+    roundedPath(c, 33, 266, 30, 8, 3);
+    c.fillStyle = "#192a42";
+    c.fill();
+
+    // Secondary sealed Bio-Flora Terrarium tube (futuristic decoration)
+    roundedPath(c, 65, 208, 15, 58, 6);
+    c.fillStyle = "#051412";
+    c.fill();
+    c.strokeStyle = "rgba(52, 211, 153, 0.36)";
+    c.lineWidth = 1.2;
+    c.stroke();
+
+    // Lower valve & gauge housing
+    c.fillStyle = "#142238";
+    roundedPath(c, 34, 279, 46, 26, 4);
+    c.fill();
+    c.strokeStyle = "rgba(125, 211, 252, 0.2)";
+    c.lineWidth = 1;
+    c.stroke();
+
+    // Pressure gauge bezel (needle animated dynamically)
+    c.beginPath();
+    c.arc(49, 292, 9, 0, Math.PI * 2);
+    c.fillStyle = "#040a14";
+    c.fill();
+    c.strokeStyle = "#4b6a91";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Tiny red shutoff valve wheel
+    c.strokeStyle = "#f43f5e";
+    c.lineWidth = 1.8;
+    c.beginPath();
+    c.arc(70, 292, 5.5, 0, Math.PI * 2);
+    c.stroke();
+
+    c.font = '700 7.5px "Cascadia Code", Consolas, monospace';
+    c.textAlign = "center";
+    c.fillStyle = "rgba(45, 212, 191, 0.78)";
+    c.fillText("CRYO-A", 57, 186);
+
+    // -----------------------------------------------------------------------
+    // 5. Right Machinery Bay: Cryo-Turbine, Capacitor Rack & O2 Tank
+    // -----------------------------------------------------------------------
+    roundedPath(c, 814, 174, 58, 144, 6);
+    const rMach = c.createLinearGradient(814, 174, 872, 174);
+    rMach.addColorStop(0, "#08101d");
+    rMach.addColorStop(0.5, "#0e192a");
+    rMach.addColorStop(1, "#182840");
+    c.fillStyle = rMach;
+    c.fill();
+    c.strokeStyle = "rgba(56, 189, 248, 0.28)";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    c.font = '700 7.5px "Cascadia Code", Consolas, monospace';
+    c.textAlign = "center";
+    c.fillStyle = "rgba(251, 191, 36, 0.78)";
+    c.fillText("O2-SCRUB", 843, 186);
+
+    // Circular cryo-turbine fan duct (blades animated dynamically)
+    c.beginPath();
+    c.arc(843, 219, 20, 0, Math.PI * 2);
+    c.fillStyle = "#030710";
+    c.fill();
+    c.strokeStyle = "#314b70";
+    c.lineWidth = 3;
+    c.stroke();
+
+    // Recessed vertical capacitor rack frame (cells animated dynamically)
+    roundedPath(c, 822, 248, 22, 54, 4);
+    c.fillStyle = "#050b14";
+    c.fill();
+    c.strokeStyle = "rgba(56, 189, 248, 0.24)";
+    c.lineWidth = 1;
+    c.stroke();
+
+    // Emergency pressurized O2 cylinder beside rack
+    roundedPath(c, 850, 252, 14, 48, 6);
+    const tankGrad = c.createLinearGradient(850, 252, 864, 252);
+    tankGrad.addColorStop(0, "#0d293a");
+    tankGrad.addColorStop(0.45, "#38bdf8");
+    tankGrad.addColorStop(1, "#0b2030");
+    c.fillStyle = tankGrad;
+    c.fill();
+    c.fillStyle = "#0f172a";
+    c.fillRect(850, 272, 14, 8);
+    c.fillStyle = "#e0f2fe";
+    c.fillRect(853, 247, 8, 5);
+
+    // -----------------------------------------------------------------------
+    // 6. Control Console Chassis Between Pods (live screens animated later)
+    // -----------------------------------------------------------------------
+    for (const cx of [285, 550]) {
+      roundedPath(c, cx, 168, 65, 148, 7);
+      const consGrad = c.createLinearGradient(cx, 168, cx, 316);
+      consGrad.addColorStop(0, "#15253d");
+      consGrad.addColorStop(0.5, "#0d182b");
+      consGrad.addColorStop(1, "#08111e");
+      c.fillStyle = consGrad;
+      c.fill();
+      c.strokeStyle = "rgba(56, 189, 248, 0.3)";
+      c.lineWidth = 1.4;
+      c.stroke();
+      drawRivet(c, cx + 6, 174, 1.2);
+      drawRivet(c, cx + 59, 174, 1.2);
+      drawRivet(c, cx + 6, 310, 1.2);
+      drawRivet(c, cx + 59, 310, 1.2);
+
+      // Sloped keyboard bezel cutout
+      roundedPath(c, cx + 6, 280, 53, 26, 4);
+      c.fillStyle = "#050b14";
+      c.fill();
+      c.strokeStyle = "rgba(56, 189, 248, 0.18)";
+      c.lineWidth = 1;
+      c.stroke();
+    }
+
+    // -----------------------------------------------------------------------
+    // 7. Detailed Metallic Deck Floor (y = 324..456)
+    // -----------------------------------------------------------------------
+    const floorTop = 324;
+    const floorH = 132;
+    const floorGrad = c.createLinearGradient(0, floorTop, 0, floorTop + floorH);
+    floorGrad.addColorStop(0, "#091220");
+    floorGrad.addColorStop(0.22, "#101d30");
+    floorGrad.addColorStop(0.52, "#142339");
+    floorGrad.addColorStop(0.84, "#0d182a");
+    floorGrad.addColorStop(1, "#070e1a");
+    c.fillStyle = floorGrad;
+    c.fillRect(0, floorTop, WIDTH, floorH);
+
+    // Subtle brushed steel floor reflection sheen
+    const sheen = c.createRadialGradient(450, 384, 30, 450, 384, 420);
+    sheen.addColorStop(0, "rgba(56, 189, 248, 0.08)");
+    sheen.addColorStop(0.6, "rgba(45, 212, 191, 0.025)");
+    sheen.addColorStop(1, "rgba(0, 0, 0, 0)");
+    c.fillStyle = sheen;
+    c.fillRect(0, floorTop, WIDTH, floorH);
+
+    // Perspective metallic plate seams with top-rim bevel highlights
+    const rowYs = [324, 348, 370, 404, 430, 452];
+    for (const ry of rowYs) {
+      c.strokeStyle = "rgba(2, 6, 14, 0.85)";
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.moveTo(0, ry);
+      c.lineTo(WIDTH, ry);
+      c.stroke();
+      c.strokeStyle = "rgba(148, 192, 232, 0.075)";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(0, ry + 1.5);
+      c.lineTo(WIDTH, ry + 1.5);
+      c.stroke();
+    }
+
+    for (let i = -1; i <= 11; i++) {
+      const topX = i * 90;
+      const botX = 450 + (topX - 450) * 1.24;
+      c.strokeStyle = "rgba(2, 6, 14, 0.72)";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(topX, floorTop);
+      c.lineTo(botX, floorTop + floorH);
+      c.stroke();
+      c.strokeStyle = "rgba(148, 192, 232, 0.065)";
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(topX + 1.5, floorTop);
+      c.lineTo(botX + 1.5, floorTop + floorH);
+      c.stroke();
+    }
+
+    // Panel corner rivets across the metallic floor
+    for (let i = 1; i <= 9; i++) {
+      const rxTop = i * 90;
+      const rxMid = 450 + (rxTop - 450) * 1.07;
+      const rxBot = 450 + (rxTop - 450) * 1.18;
+      drawRivet(c, rxTop - 7, 353, 1.3);
+      drawRivet(c, rxTop + 7, 353, 1.3);
+      drawRivet(c, rxMid - 7, 409, 1.3);
+      drawRivet(c, rxMid + 7, 409, 1.3);
+      drawRivet(c, rxBot - 7, 435, 1.3);
+      drawRivet(c, rxBot + 7, 435, 1.3);
+    }
+
+    // Central Recessed Anti-Slip Metallic Grate Walkway (reveals under-floor pipes)
+    const gx = 78;
+    const gy = 372;
+    const gw = WIDTH - 156;
+    const gh = 30;
+    roundedPath(c, gx, gy, gw, gh, 4);
+    c.fillStyle = "#040812";
+    c.fill();
+
+    // Glowing under-floor coolant conduits visible through grate
+    c.fillStyle = "rgba(45, 212, 191, 0.22)";
+    c.fillRect(gx + 6, gy + 7, gw - 12, 4);
+    c.fillStyle = "rgba(56, 189, 248, 0.18)";
+    c.fillRect(gx + 6, gy + 19, gw - 12, 4);
+
+    // Cross-hatch metallic grating bars
+    c.save();
+    roundedPath(c, gx, gy, gw, gh, 4);
+    c.clip();
+    c.strokeStyle = "#1d2f48";
+    c.lineWidth = 1.6;
+    for (let x = gx - gh; x < gx + gw + gh; x += 12) {
+      c.beginPath();
+      c.moveTo(x, gy + gh);
+      c.lineTo(x + gh, gy);
+      c.moveTo(x, gy);
+      c.lineTo(x + gh, gy + gh);
+      c.stroke();
+    }
+    c.restore();
+
+    roundedPath(c, gx, gy, gw, gh, 4);
+    c.strokeStyle = "rgba(125, 211, 252, 0.22)";
+    c.lineWidth = 1.4;
+    c.stroke();
+
+    // Hazard Chevron Strips edging pod dock & supply deck
+    drawHazardStripe(c, 0, 324, WIDTH, 6, 11, "#070d17", "rgba(245, 158, 11, 0.65)");
+    drawHazardStripe(c, 0, 446, WIDTH, 6, 11, "#070d17", "rgba(245, 158, 11, 0.55)");
+
+    // Glowing Floor Guide LED Strips from Supply Dispensers toward Pods
+    for (const tr of TREATMENTS) {
+      c.save();
+      c.strokeStyle = tr.glow;
+      c.globalAlpha = 0.35;
+      c.lineWidth = 3;
+      c.setLineDash([8, 6]);
+      c.beginPath();
+      c.moveTo(tr.x, 444);
+      c.lineTo(tr.x, 405);
+      c.stroke();
+      c.restore();
+    }
+
+    // Floor edge junction boxes & braided cables (outside walkable bounds!)
+    for (const jx of [4, 856]) {
+      roundedPath(c, jx, 344, 40, 34, 4);
+      c.fillStyle = "#101c2f";
+      c.fill();
+      c.strokeStyle = "#2b4263";
+      c.lineWidth = 1.5;
+      c.stroke();
+      drawRivet(c, jx + 6, 350, 1.3);
+      drawRivet(c, jx + 34, 350, 1.3);
+      drawRivet(c, jx + 6, 372, 1.3);
+      drawRivet(c, jx + 34, 372, 1.3);
+      c.fillStyle = jx < 100 ? "rgba(45, 212, 191, 0.7)" : "rgba(245, 158, 11, 0.75)";
+      c.fillRect(jx + 12, 358, 16, 4);
+
+      // Thick braided floor cables feeding machinery bays
+      c.strokeStyle = "#050911";
+      c.lineWidth = 6;
+      c.beginPath();
+      c.moveTo(jx + 20, 378);
+      c.lineTo(jx + 20, 444);
+      c.stroke();
+      c.strokeStyle = jx < 100 ? "rgba(45, 212, 191, 0.35)" : "rgba(245, 158, 11, 0.3)";
+      c.lineWidth = 1.5;
+      c.stroke();
+
+      // Low-profile glowing floor corner bollard
+      roundedPath(c, jx + 8, 412, 24, 24, 5);
+      c.fillStyle = "#0b1424";
+      c.fill();
+      c.strokeStyle = "rgba(56, 189, 248, 0.35)";
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+
+    // Crisp diegetic deck stencils
+    c.font = '700 9px "Cascadia Code", Consolas, monospace';
+    c.textAlign = "left";
+    c.fillStyle = "rgba(126, 163, 196, 0.38)";
+    c.fillText("SEC-04 // PRESSURIZED", 56, 440);
+    c.textAlign = "right";
+    c.fillText("O2 98.4%  •  18.2°C", WIDTH - 56, 440);
+    c.textAlign = "center";
+    c.fillStyle = "rgba(125, 211, 252, 0.28)";
+    c.fillText("CORRIDOR A // TRIAGE ZONE", 450, 390);
+
+    // Subtle dark corner ambient occlusion vignette around bay interior
+    const ao = c.createRadialGradient(450, 290, 260, 450, 290, 560);
+    ao.addColorStop(0, "rgba(0, 0, 0, 0)");
+    ao.addColorStop(1, "rgba(2, 5, 12, 0.56)");
+    c.fillStyle = ao;
+    c.fillRect(0, 44, WIDTH, 410);
+
+    staticInteriorCanvas = off;
+  }
+
+  function hasCriticalPatient() {
+    return state.mode === "playing" && state.pods.some((p) => p.patient && p.patient.hp < 0.3);
+  }
+
+  function drawSpaceViewport() {
+    const winX = 40;
+    const winY = 54;
+    const winW = WIDTH - 80;
+    const winH = 94;
 
     ctx.save();
     roundRect(winX, winY, winW, winH, 10);
     ctx.clip();
 
     const spaceGrad = ctx.createLinearGradient(0, winY, WIDTH, winY + winH);
-    spaceGrad.addColorStop(0, "#020611");
-    spaceGrad.addColorStop(0.42, "#08142c");
-    spaceGrad.addColorStop(0.75, "#0d1f42");
-    spaceGrad.addColorStop(1, "#040916");
+    spaceGrad.addColorStop(0, "#01040c");
+    spaceGrad.addColorStop(0.45, "#061024");
+    spaceGrad.addColorStop(0.78, "#0b1a36");
+    spaceGrad.addColorStop(1, "#030712");
     ctx.fillStyle = spaceGrad;
     ctx.fillRect(winX, winY, winW, winH);
 
-    // Nebula glow clouds
-    const neb1 = ctx.createRadialGradient(230, 88, 12, 230, 88, 190);
-    neb1.addColorStop(0, "rgba(56, 189, 248, 0.24)");
+    // Deep nebula clouds
+    const neb1 = ctx.createRadialGradient(210, 92, 10, 210, 92, 185);
+    neb1.addColorStop(0, "rgba(56, 189, 248, 0.22)");
     neb1.addColorStop(0.5, "rgba(45, 212, 191, 0.08)");
     neb1.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = neb1;
     ctx.fillRect(winX, winY, winW, winH);
 
-    const neb2 = ctx.createRadialGradient(690, 96, 10, 690, 96, 200);
-    neb2.addColorStop(0, "rgba(129, 140, 248, 0.22)");
-    neb2.addColorStop(0.55, "rgba(244, 114, 182, 0.07)");
+    const neb2 = ctx.createRadialGradient(680, 96, 10, 680, 96, 200);
+    neb2.addColorStop(0, "rgba(129, 140, 248, 0.2)");
+    neb2.addColorStop(0.55, "rgba(244, 63, 94, 0.08)");
     neb2.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = neb2;
     ctx.fillRect(winX, winY, winW, winH);
 
-    // Distant ringed gas planet
-    const px = 716;
-    const py = 104;
+    // Distant ringed planet
     ctx.save();
-    ctx.translate(px, py);
+    ctx.translate(716, 104);
     ctx.rotate(-0.22);
     ctx.strokeStyle = "rgba(125, 211, 252, 0.34)";
     ctx.lineWidth = 6;
@@ -1041,13 +1651,13 @@
     ctx.ellipse(0, 0, 56, 11, 0, Math.PI, Math.PI * 2);
     ctx.stroke();
 
-    const pGrad = ctx.createRadialGradient(-10, -12, 4, 0, 0, 32);
+    const pGrad = ctx.createRadialGradient(-10, -12, 4, 0, 0, 30);
     pGrad.addColorStop(0, "#7dd3fc");
-    pGrad.addColorStop(0.55, "#1e4d82");
-    pGrad.addColorStop(1, "#09182f");
+    pGrad.addColorStop(0.52, "#1c4575");
+    pGrad.addColorStop(1, "#071225");
     ctx.fillStyle = pGrad;
     ctx.beginPath();
-    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = "rgba(186, 230, 253, 0.45)";
@@ -1059,7 +1669,7 @@
 
     // Stars
     for (const s of stars) {
-      const tw = 0.65 + 0.35 * Math.sin(state.time * 2.1 + s.twinkleOffset);
+      const tw = 0.6 + 0.4 * Math.sin(state.time * 2.1 + s.twinkleOffset);
       ctx.fillStyle = `rgba(226, 244, 255, ${(s.alpha * tw).toFixed(3)})`;
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
@@ -1080,105 +1690,395 @@
       ctx.stroke();
     }
 
-    // Window mullions / structural ribs
-    ctx.fillStyle = "#0e223d";
-    ctx.fillRect(298, winY, 12, winH);
-    ctx.fillRect(590, winY, 12, winH);
-
-    // Subtle glass glare stripe
-    const glare = ctx.createLinearGradient(winX, winY, winX + 180, winY + winH);
-    glare.addColorStop(0, "rgba(255, 255, 255, 0.08)");
-    glare.addColorStop(0.5, "rgba(255, 255, 255, 0.02)");
-    glare.addColorStop(1, "rgba(255, 255, 255, 0)");
-    ctx.fillStyle = glare;
-    ctx.fillRect(winX, winY, winW, winH);
-
     ctx.restore();
-
-    // Window metallic border
-    roundRect(winX, winY, winW, winH, 10);
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.38)";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Mid-bulkhead telemetry strip above the pods
-    const stripY = 158;
-    const stripGrad = ctx.createLinearGradient(0, stripY, 0, 326);
-    stripGrad.addColorStop(0, "#10233d");
-    stripGrad.addColorStop(0.25, "#0d1d34");
-    stripGrad.addColorStop(1, "#091527");
-    ctx.fillStyle = stripGrad;
-    ctx.fillRect(0, stripY, WIDTH, 170);
-
-    // Accent light rail
-    ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
-    ctx.fillRect(28, 160, WIDTH - 56, 2);
-
-    // Wall ECG monitors flanking & between pods
-    drawWallMonitor(32, 168, 52, 22, "#2dd4bf", 0);
-    drawWallMonitor(292, 168, 52, 22, "#38bdf8", 1.3);
-    drawWallMonitor(556, 168, 52, 22, "#fbbf24", 2.7);
-    drawWallMonitor(816, 168, 52, 22, "#34d399", 4.1);
-
-    // Navigable deck floor (perspective sci-fi plating)
-    const floorTop = 324;
-    const floorGrad = ctx.createLinearGradient(0, floorTop, 0, 456);
-    floorGrad.addColorStop(0, "#0b1a2e");
-    floorGrad.addColorStop(0.5, "#112642");
-    floorGrad.addColorStop(1, "#0b182a");
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, floorTop, WIDTH, 134);
-
-    // Subtle glowing floor seam lines
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.14)";
-    ctx.lineWidth = 1;
-    for (let y = floorTop + 22; y < 454; y += 26) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(WIDTH, y);
-      ctx.stroke();
-    }
-    for (let i = -2; i <= 12; i++) {
-      const topX = i * 90;
-      const botX = 450 + (topX - 450) * 1.24;
-      ctx.beginPath();
-      ctx.moveTo(topX, floorTop);
-      ctx.lineTo(botX, 456);
-      ctx.stroke();
-    }
-
-    // Guiding bay trim
-    ctx.fillStyle = "rgba(45, 212, 191, 0.35)";
-    ctx.fillRect(0, floorTop, WIDTH, 2);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.42)";
-    ctx.fillRect(0, 452, WIDTH, 2);
-
-    // Subtle floor bay labels
-    ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
-    ctx.textAlign = "center";
-    ctx.fillStyle = "rgba(126, 163, 196, 0.38)";
-    ctx.fillText("CORRIDOR A // TRIAGE ZONE", 450, 402);
   }
 
-  function drawWallMonitor(x, y, w, h, color, offset) {
-    roundRect(x, y, w, h, 4);
-    ctx.fillStyle = "#040c18";
+  function drawDynamicMachinery(emergency) {
+    const t = state.time;
+
+    // 1. Left Bio-Coolant Fluid & Bubbles
+    ctx.save();
+    roundRect(38, 200, 20, 66, 6);
+    ctx.clip();
+    const fillPct = 0.72 + Math.sin(t * 1.4) * 0.05;
+    const fillH = 66 * fillPct;
+    const fluidY = 266 - fillH;
+    const fGrad = ctx.createLinearGradient(38, fluidY, 58, 266);
+    if (emergency) {
+      fGrad.addColorStop(0, "rgba(251, 113, 133, 0.8)");
+      fGrad.addColorStop(1, "rgba(136, 19, 55, 0.92)");
+    } else {
+      fGrad.addColorStop(0, "rgba(45, 212, 191, 0.82)");
+      fGrad.addColorStop(1, "rgba(14, 116, 144, 0.92)");
+    }
+    ctx.fillStyle = fGrad;
+    ctx.fillRect(38, fluidY, 20, fillH);
+
+    // Rising bubbles
+    ctx.fillStyle = "rgba(224, 255, 250, 0.58)";
+    for (const b of coolantBubbles) {
+      const by = 204 + b.y;
+      if (by > fluidY + 2 && by < 264) {
+        ctx.beginPath();
+        ctx.arc(48 + b.x * 0.7, by, b.r * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Soft glow emitted by coolant tank onto surrounding wall
+    const tankGlow = ctx.createRadialGradient(48, 234, 4, 48, 234, 46);
+    tankGlow.addColorStop(0, emergency ? "rgba(244, 63, 94, 0.18)" : "rgba(45, 212, 191, 0.16)");
+    tankGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = tankGlow;
+    ctx.fillRect(2, 188, 92, 94);
+
+    // 2. Left Bio-Flora Hydroponic Terrarium Tube (futuristic living decor)
+    const sway = Math.sin(t * 1.1) * 2;
+    ctx.save();
+    roundRect(66, 209, 13, 56, 5);
+    ctx.clip();
+    const plantGlow = ctx.createLinearGradient(66, 209, 66, 265);
+    plantGlow.addColorStop(0, "rgba(52, 211, 153, 0.14)");
+    plantGlow.addColorStop(1, "rgba(6, 78, 59, 0.55)");
+    ctx.fillStyle = plantGlow;
+    ctx.fillRect(66, 209, 13, 56);
+    ctx.strokeStyle = "#34d399";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(72.5, 263);
+    ctx.quadraticCurveTo(72.5 + sway, 244, 72.5 - sway * 0.5, 224);
+    ctx.stroke();
+    // Little fern leaves
+    ctx.fillStyle = "#6ee7b7";
+    for (let i = 0; i < 4; i++) {
+      const ly = 254 - i * 8;
+      const dir = i % 2 === 0 ? 1 : -1;
+      ctx.beginPath();
+      ctx.ellipse(72.5 + dir * 3 + sway * 0.25, ly, 3.2, 1.5, dir * -0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3. Animated pressure gauge needle (left bay)
+    const needleAngle = -2.2 + (emergency ? Math.sin(t * 14) * 0.45 + 1.6 : Math.sin(t * 2.1) * 0.35 + 0.9);
+    ctx.strokeStyle = emergency ? "#fb7185" : "#fbbf24";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(49, 292);
+    ctx.lineTo(49 + Math.cos(needleAngle) * 6.5, 292 + Math.sin(needleAngle) * 6.5);
+    ctx.stroke();
+
+    // 4. Right Cryo-Turbine Spinning Fan Blades
+    ctx.save();
+    ctx.translate(843, 219);
+    ctx.beginPath();
+    ctx.arc(0, 0, 17, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.rotate(t * (emergency ? 7.5 : 2.8));
+    for (let i = 0; i < 5; i++) {
+      ctx.rotate((Math.PI * 2) / 5);
+      ctx.fillStyle = "#2d4466";
+      ctx.beginPath();
+      ctx.moveTo(0, -2);
+      ctx.lineTo(15, -6);
+      ctx.lineTo(17, 2);
+      ctx.lineTo(0, 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = emergency ? "#fb7185" : "#38bdf8";
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 5. Right Vertical Capacitor LED Bank
+    for (let i = 0; i < 6; i++) {
+      const cy = 294 - i * 8;
+      const lit = (Math.floor(t * (emergency ? 8 : 3)) + i) % 6 !== 0;
+      ctx.fillStyle = !lit
+        ? "#101b2c"
+        : emergency
+          ? i >= 4 ? "#f43f5e" : "#f59e0b"
+          : i >= 4 ? "#38bdf8" : "#2dd4bf";
+      ctx.fillRect(825, cy, 16, 4.5);
+    }
+  }
+
+  function drawControlPanels(emergency) {
+    const t = state.time;
+
+    // --- Left Gap Console (x=285..350): Vital Signs & Bio-Scan ---
+    drawWallMonitor(291, 178, 53, 30, emergency ? "#fb7185" : "#2dd4bf", 0);
+
+    // Middle Bio-Anatomy scan screen
+    roundedPath(ctx, 291, 214, 53, 58, 4);
+    ctx.fillStyle = "#030a14";
+    ctx.fill();
+    ctx.strokeStyle = emergency ? "rgba(244, 63, 94, 0.5)" : "rgba(56, 189, 248, 0.35)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Minimalist sci-fi silhouette + sweeping scan bar
+    const scanY = 218 + ((t * 28) % 48);
+    ctx.fillStyle = emergency ? "rgba(251, 113, 133, 0.25)" : "rgba(56, 189, 248, 0.22)";
+    ctx.beginPath();
+    ctx.arc(317.5, 228, 6, 0, Math.PI * 2);
+    ctx.fill();
+    roundedPath(ctx, 309, 236, 17, 22, 5);
+    ctx.fill();
+    ctx.fillRect(311, 258, 5, 10);
+    ctx.fillRect(319, 258, 5, 10);
+
+    ctx.fillStyle = emergency ? "rgba(244, 63, 94, 0.72)" : "rgba(45, 212, 191, 0.65)";
+    ctx.fillRect(293, scanY, 49, 2);
+
+    // Blinking keypad LEDs
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 4; c++) {
+        const blink = Math.sin(t * 3 + r * 2.1 + c * 1.4) > 0.2;
+        ctx.fillStyle = blink
+          ? c === 3 && emergency ? "#f43f5e" : c % 2 === 0 ? "#38bdf8" : "#2dd4bf"
+          : "#16263d";
+        ctx.fillRect(296 + c * 11, 286 + r * 9, 7, 5);
+      }
+    }
+
+    // --- Right Gap Console (x=550..615): Proximity Radar & Power Bars ---
+    // Circular radar scope
+    const radX = 582.5;
+    const radY = 204;
+    const radR = 23;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(radX, radY, radR, 0, Math.PI * 2);
+    ctx.fillStyle = "#030a12";
+    ctx.fill();
+    ctx.strokeStyle = emergency ? "rgba(244, 63, 94, 0.55)" : "rgba(56, 189, 248, 0.4)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.clip();
+
+    // Radar concentric rings & crosshair
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(radX, radY, 12, 0, Math.PI * 2);
+    ctx.moveTo(radX - radR, radY);
+    ctx.lineTo(radX + radR, radY);
+    ctx.moveTo(radX, radY - radR);
+    ctx.lineTo(radX, radY + radR);
+    ctx.stroke();
+
+    // Rotating sweep sector
+    const sweepAngle = t * (emergency ? 4.2 : 2.1);
+    ctx.beginPath();
+    ctx.moveTo(radX, radY);
+    ctx.arc(radX, radY, radR, sweepAngle - 0.65, sweepAngle);
+    ctx.closePath();
+    ctx.fillStyle = emergency ? "rgba(244, 63, 94, 0.34)" : "rgba(45, 212, 191, 0.28)";
+    ctx.fill();
+
+    // Orbiting target blip
+    const blipPulse = 0.5 + 0.5 * Math.sin(t * 6);
+    ctx.fillStyle = emergency ? "#fb7185" : `rgba(110, 231, 183, ${(0.5 + blipPulse * 0.5).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(radX + 10, radY - 8, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Middle Spectrum / Power Output bars
+    roundedPath(ctx, 556, 234, 53, 38, 4);
+    ctx.fillStyle = "#030a14";
     ctx.fill();
     ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
     ctx.lineWidth = 1;
     ctx.stroke();
 
+    for (let i = 0; i < 6; i++) {
+      const level = 0.28 + 0.65 * Math.abs(Math.sin(t * (2.6 + i * 0.35) + i));
+      const bh = level * 26;
+      ctx.fillStyle = emergency ? "#f43f5e" : i >= 4 ? "#fbbf24" : "#38bdf8";
+      ctx.fillRect(561 + i * 7.5, 266 - bh, 5, bh);
+    }
+
+    // Bottom diagnostic switch indicators
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 4; c++) {
+        const blink = Math.cos(t * 2.4 + r * 1.7 + c * 2.2) > 0;
+        ctx.fillStyle = blink
+          ? c === 0 && emergency ? "#f43f5e" : r === 0 ? "#fbbf24" : "#34d399"
+          : "#16263d";
+        ctx.fillRect(561 + c * 11, 286 + r * 9, 7, 5);
+      }
+    }
+  }
+
+  function drawEmergencyLights(emergency) {
+    const t = state.time;
+
+    // Ceiling strobe beacon housings & sweeping volumetric light cones
+    const beacons = [
+      { x: 102, y: 51, phase: 0 },
+      { x: 798, y: 51, phase: Math.PI },
+    ];
+
+    for (const b of beacons) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * (emergency ? 9.5 : 2.1) + b.phase);
+      const colorRGB = emergency ? "244, 63, 94" : "245, 158, 11";
+      const coreColor = emergency ? "#fb7185" : "#fbbf24";
+
+      // Beacon dome housing
+      roundedPath(ctx, b.x - 12, b.y - 5, 24, 9, 4);
+      ctx.fillStyle = "#17253b";
+      ctx.fill();
+      ctx.strokeStyle = "#334b6b";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Glowing bulb
+      ctx.beginPath();
+      ctx.arc(b.x, b.y + 3, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = coreColor;
+      ctx.globalAlpha = emergency ? 0.55 + pulse * 0.45 : 0.35 + pulse * 0.4;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Sweeping radial bloom & volumetric cone down onto the bay
+      const bloomR = emergency ? 155 : 68;
+      const bloom = ctx.createRadialGradient(b.x, b.y + 4, 2, b.x, b.y + 4, bloomR);
+      bloom.addColorStop(0, `rgba(${colorRGB}, ${(emergency ? 0.28 * pulse + 0.08 : 0.14 * pulse).toFixed(3)})`);
+      bloom.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = bloom;
+      ctx.beginPath();
+      ctx.arc(b.x, b.y + 4, bloomR, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (emergency) {
+        const swing = Math.sin(t * 5.2 + b.phase) * 90;
+        const cone = ctx.createLinearGradient(b.x, b.y + 6, b.x + swing, 420);
+        cone.addColorStop(0, `rgba(244, 63, 94, ${(0.18 + pulse * 0.12).toFixed(3)})`);
+        cone.addColorStop(1, "rgba(244, 63, 94, 0)");
+        ctx.fillStyle = cone;
+        ctx.beginPath();
+        ctx.moveTo(b.x - 6, b.y + 6);
+        ctx.lineTo(b.x + 6, b.y + 6);
+        ctx.lineTo(b.x + swing + 95, 420);
+        ctx.lineTo(b.x + swing - 95, 420);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Subtle cool cyan overhead bay work-light cones (always on)
+    for (const lx of [185, 450, 715]) {
+      const beam = ctx.createLinearGradient(lx, 160, lx, 340);
+      beam.addColorStop(0, emergency ? "rgba(244, 63, 94, 0.07)" : "rgba(56, 189, 248, 0.085)");
+      beam.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = beam;
+      ctx.beginPath();
+      ctx.moveTo(lx - 44, 160);
+      ctx.lineTo(lx + 44, 160);
+      ctx.lineTo(lx + 112, 340);
+      ctx.lineTo(lx - 112, 340);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Side bulkhead corner emergency indicator strips
+    const sidePulse = 0.5 + 0.5 * Math.sin(t * (emergency ? 11 : 1.8));
+    const sideColor = emergency
+      ? `rgba(244, 63, 94, ${(0.45 + sidePulse * 0.55).toFixed(3)})`
+      : `rgba(56, 189, 248, ${(0.25 + sidePulse * 0.35).toFixed(3)})`;
+    ctx.fillStyle = sideColor;
+    ctx.fillRect(6, 178, 10, 4);
+    ctx.fillRect(WIDTH - 16, 178, 10, 4);
+    ctx.fillRect(14, 418, 12, 5);
+    ctx.fillRect(WIDTH - 26, 418, 12, 5);
+
+    // Subtle floor glow inside bollards
+    const bollardGlow = emergency ? `rgba(244, 63, 94, ${(0.3 + sidePulse * 0.45).toFixed(3)})` : "rgba(56, 189, 248, 0.38)";
+    ctx.fillStyle = bollardGlow;
+    ctx.fillRect(16, 421, 16, 6);
+    ctx.fillRect(WIDTH - 32, 421, 16, 6);
+
+    // Dramatic red edge vignette pulse during critical alerts
+    if (emergency) {
+      const vigAlpha = 0.08 + 0.1 * (0.5 + 0.5 * Math.sin(t * 8));
+      const vig = ctx.createRadialGradient(450, 270, 240, 450, 270, 520);
+      vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+      vig.addColorStop(1, `rgba(225, 29, 72, ${vigAlpha.toFixed(3)})`);
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 44, WIDTH, 410);
+    }
+  }
+
+  function drawAmbientMotes(emergency) {
+    ctx.save();
+    for (const m of ambientMotes) {
+      const tw = 0.5 + 0.5 * Math.sin(state.time * 1.6 + m.phase);
+      ctx.fillStyle = emergency
+        ? `rgba(251, 113, 133, ${(m.alpha * tw).toFixed(3)})`
+        : `rgba(186, 230, 253, ${(m.alpha * tw).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawBackground() {
+    const emergency = hasCriticalPatient();
+
+    // Solid dark hull base prevents any ghosting during screen shake
+    ctx.fillStyle = "#040812";
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+    // 1. Live deep space viewport visible through the window cutout
+    drawSpaceViewport();
+
+    // 2. Cached dark gunmetal walls, metallic floors, grates, machinery bays, decals
+    if (!staticInteriorCanvas) buildStaticInterior();
+    ctx.drawImage(staticInteriorCanvas, 0, 0);
+
+    // 3. Dynamic animated interior machinery & glowing telemetry consoles
+    drawDynamicMachinery(emergency);
+    drawControlPanels(emergency);
+
+    // 4. Emergency strobes, overhead light cones, and atmospheric cold-mist motes
+    drawEmergencyLights(emergency);
+    drawAmbientMotes(emergency);
+  }
+
+  function drawWallMonitor(x, y, w, h, color, offset) {
+    roundRect(x, y, w, h, 4);
+    ctx.fillStyle = "#030a14";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.34)";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Faint phosphor grid lines inside monitor
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.09)";
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(x + 2, y + h / 2);
+    ctx.lineTo(x + w - 2, y + h / 2);
+    ctx.stroke();
+
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(x + 4, y + h / 2);
-    for (let i = 4; i <= w - 4; i += 3) {
-      const t = (i / w) * Math.PI * 2 + state.time * 4 + offset;
-      const beat = Math.sin(t) * (Math.abs(Math.sin(t * 2)) > 0.85 ? 7 : 2);
+    ctx.moveTo(x + 3, y + h / 2);
+    for (let i = 3; i <= w - 3; i += 2.5) {
+      const t = (i / w) * Math.PI * 2 + state.time * 4.5 + offset;
+      const beat = Math.sin(t) * (Math.abs(Math.sin(t * 2)) > 0.84 ? 8.5 : 2.2);
       ctx.lineTo(x + i, y + h / 2 - beat);
     }
     ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5;
-    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 1.6;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 6;
     ctx.stroke();
     ctx.restore();
   }
@@ -1530,22 +2430,39 @@
   }
 
   function drawSupplyDeck(nearest) {
-    // Lower console base
-    const deckGrad = ctx.createLinearGradient(0, 454, 0, HEIGHT);
-    deckGrad.addColorStop(0, "#10233d");
-    deckGrad.addColorStop(1, "#060e1d");
+    // Lower dark brushed-steel console base
+    const deckGrad = ctx.createLinearGradient(0, 452, 0, HEIGHT);
+    deckGrad.addColorStop(0, "#122036");
+    deckGrad.addColorStop(0.18, "#0b1424");
+    deckGrad.addColorStop(1, "#040812");
     ctx.fillStyle = deckGrad;
-    ctx.fillRect(0, 454, WIDTH, HEIGHT - 454);
+    ctx.fillRect(0, 452, WIDTH, HEIGHT - 452);
+
+    // Metallic bevel & glowing cyan seam rail
+    ctx.fillStyle = "#223652";
+    ctx.fillRect(0, 452, WIDTH, 2);
+    ctx.fillStyle = "rgba(56, 189, 248, 0.42)";
+    ctx.fillRect(22, 454, WIDTH - 44, 1.5);
+
+    // Subtle console panel seam dividers & rivets
+    for (const dx of [128, 336, 564, 768]) {
+      ctx.fillStyle = "rgba(2, 6, 14, 0.85)";
+      ctx.fillRect(dx, 456, 2, HEIGHT - 458);
+      drawRivet(ctx, dx - 6, 464, 1.2);
+      drawRivet(ctx, dx + 8, 464, 1.2);
+      drawRivet(ctx, dx - 6, HEIGHT - 9, 1.2);
+      drawRivet(ctx, dx + 8, HEIGHT - 9, 1.2);
+    }
 
     // Left deck badge
     ctx.font = '700 10px "Cascadia Code", Consolas, monospace';
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(125, 211, 252, 0.65)";
-    ctx.fillText("SUPPLY DECK", 22, 488);
+    ctx.fillStyle = "rgba(125, 211, 252, 0.72)";
+    ctx.fillText("SUPPLY DECK", 20, 486);
     ctx.font = '600 9px "Cascadia Code", Consolas, monospace';
     ctx.fillStyle = "rgba(126, 163, 196, 0.65)";
-    ctx.fillText("PRESS 1 / 2 / 3", 22, 504);
-    ctx.fillText("OR CLICK STATION", 22, 517);
+    ctx.fillText("PRESS 1 / 2 / 3", 20, 502);
+    ctx.fillText("OR CLICK STATION", 20, 515);
 
     // 3 futuristic supply dispensers
     for (const tr of TREATMENTS) {
@@ -1927,6 +2844,7 @@
       console.error("Starship Doctor: could not initialize 2D canvas context.");
       return;
     }
+    buildStaticInterior();
     setupCanvasResolution();
     seedTitlePreview();
     syncButtons();
