@@ -1024,7 +1024,7 @@
         "#fb7185",
         14
       );
-      spawnFloat(190, 56, `-${WRONG_REPAIR_PENALTY}s`, "#fb7185", 14);
+      spawnFloat(176, 54, `-${WRONG_REPAIR_PENALTY}s`, "#fb7185", 14);
       if (required) {
         spawnFloat(
           st.x,
@@ -4293,7 +4293,14 @@
   function drawTopHUD() {
     ctx.fillStyle = "rgba(4, 10, 22, 0.84)";
     ctx.fillRect(0, 0, WIDTH, 44);
-    ctx.fillStyle = "rgba(56, 189, 248, 0.34)";
+    const emergencyHUD =
+      state.mode === "playing" &&
+      (state.missionTimer <= 15 ||
+        state.penaltyFlash > 0 ||
+        (getNextRequiredStation()?.faulted && getNextRequiredStation().hp < 0.3));
+    ctx.fillStyle = emergencyHUD
+      ? `rgba(251, 113, 133, ${(0.55 + 0.4 * Math.sin(state.time * 12)).toFixed(3)})`
+      : "rgba(56, 189, 248, 0.34)";
     ctx.fillRect(0, 43, WIDTH, 1.5);
 
     ctx.textBaseline = "middle";
@@ -4493,7 +4500,15 @@
 
     ctx.font = '600 11.5px "Segoe UI", system-ui, sans-serif';
     ctx.fillStyle = "#f0f9ff";
-    ctx.fillText(banner.message, bx + 46, by + 29);
+    ctx.fillText(banner.message, bx + 46, by + 29, bw - 60);
+
+    // Subtle remaining-duration bar along bottom edge of timed banners
+    if (state.alertBanner === banner && banner.duration > 0) {
+      const pct = clamp(banner.timer / banner.duration, 0, 1);
+      ctx.fillStyle = style.accent;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.fillRect(bx + 10, by + bh - 3, Math.max(0, (bw - 20) * pct), 2);
+    }
 
     ctx.textBaseline = "alphabetic";
     ctx.restore();
@@ -4655,6 +4670,17 @@
         ctx.fillStyle = st.color;
         ctx.fillText(st.value, sx + 77, sy + 34);
       });
+
+      // Summary penalty line when wrong repairs occurred
+      if (state.wrongRepairs > 0) {
+        ctx.font = '600 10px "Cascadia Code", Consolas, monospace';
+        ctx.fillStyle = "#fda4af";
+        ctx.fillText(
+          `WRONG REPAIRS: ${state.wrongRepairs}  •  PENALTY TIME: -${state.penaltyTimeTotal}s`,
+          450,
+          cardY + 236
+        );
+      }
 
       drawHoloButton(state.buttons.playAgain, "PLAY AGAIN", state.hoverTarget === "btn-again", "#2dd4bf");
     }
